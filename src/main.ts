@@ -1,0 +1,160 @@
+import { invoke } from "@tauri-apps/api/core";
+import { layout, parentLanes, type GraphRow } from "./graph.ts";
+
+type Commit = { sha: string; parents: string[]; author: string; time: number; subject: string; refs: string[] };
+type Branch = { name: string; kind: "heads" | "remotes" | "tags"; sha: string };
+
+const LANE_W = 14;
+const ROW_H = 24;
+const COLORS = ["#4e8ef7", "#e5534b", "#3fb950", "#d29922", "#a371f7", "#db61a2", "#39c5cf"];
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+let repo = "";
+
+function setStatus(text: string) {
+  $("#status").textContent = text;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+/** Draws one row of the commit graph as an SVG. */
+function graphCell(c: Commit, row: GraphRow, width: number): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(ROW_H));
+  const x = (lane: number) => lane * LANE_W + LANE_W / 2;
+  const mid = ROW_H / 2;
+  const line = (x1: number, y1: number, x2: number, y2: number, lane: number) => {
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", `M${x1} ${y1} C${x1} ${(y1 + y2) / 2} ${x2} ${(y1 + y2) / 2} ${x2} ${y2}`);
+    p.setAttribute("stroke", COLORS[lane % COLORS.length]);
+    p.setAttribute("fill", "none");
+    p.setAttribute("stroke-width", "2");
+    svg.append(p);
+  };
+
+  row.before.forEach((s, i) => {
+    if (s === c.sha) line(x(i), 0, x(row.lane), mid, i);
+    else if (s !== null) line(x(i), 0, x(i), ROW_H, i);
+  });
+  parentLanes(c, row).forEach((j) => line(x(row.lane), mid, x(j), ROW_H, j));
+
+  const dot = document.createElementNS(ns, "circle");
+  dot.setAttribute("cx", String(x(row.lane)));
+  dot.setAttribute("cy", String(mid));
+  dot.setAttribute("r", "4");
+  dot.setAttribute("fill", COLORS[row.lane % COLORS.length]);
+  svg.append(dot);
+  return svg;
+}
+
+function renderBranches(branches: Branch[]) {
+  const nav = $("#branches");
+  nav.replaceChildren();
+  const groups: [Branch["kind"], string][] = [["heads", "Local branches"], ["remotes", "Remote branches"], ["tags", "Tags"]];
+  for (const [kind, title] of groups) {
+    const items = branches.filter((b) => b.kind === kind);
+    if (!items.length) continue;
+    nav.append(el("h2", undefined, title));
+    const ul = el("ul");
+    for (const b of items) {
+      const btn = el("button", "ref", b.name);
+      btn.addEventListener("click", () => selectCommit(b.sha, true));
+      const li = el("li");
+      li.append(btn);
+      ul.append(li);
+    }
+    nav.append(ul);
+  }
+}
+
+function renderCommits(commits: Commit[]) {
+  const rows = layout(commits);
+  const lanes = Math.max(1, ...rows.map((r) => Math.max(r.before.length, r.after.length, r.lane + 1)));
+  const width = Math.min(lanes, 20) * LANE_W;
+  const tbody = $("#commits tbody");
+  tbody.replaceChildren(
+    ...commits.map((c, i) => {
+      const tr = el("tr");
+      tr.dataset.sha = c.sha;
+      tr.tabIndex = 0;
+      const graph = el("td", "graph");
+      graph.append(graphCell(c, rows[i], width));
+      const msg = el("td", "subject");
+      for (const r of c.refs) msg.append(el("span", r.startsWith("tag: ") ? "badge tag" : "badge", r));
+      msg.append(c.subject);
+      tr.append(graph, msg, el("td", "author", c.author), el("td", "date", new Date(c.time * 1000).toLocaleString()));
+      tr.addEventListener("click", () => selectCommit(c.sha));
+      tr.addEventListener("keydown", (e) => {
+        const next = e.key === "ArrowDown" ? tr.nextElementSibling : e.key === "ArrowUp" ? tr.previousElementSibling : null;
+        if (next instanceof HTMLElement) {
+          e.preventDefault();
+          next.focus();
+          selectCommit(next.dataset.sha!);
+        }
+      });
+      return tr;
+    }),
+  );
+}
+
+async function selectCommit(sha: string, scroll = false) {
+  for (const tr of document.querySelectorAll("#commits tr.selected")) tr.classList.remove("selected");
+  const tr = document.querySelector<HTMLElement>(`#commits tr[data-sha="${sha}"]`);
+  tr?.classList.add("selected");
+  if (scroll) tr?.scrollIntoView({ block: "center" });
+  try {
+    renderDiff(await invoke<string>("show", { repo, sha }));
+  } catch (e) {
+    $("#diff").textContent = String(e);
+  }
+}
+
+function renderDiff(text: string) {
+  const pre = $("#diff");
+  pre.replaceChildren(
+    ...text.split("\n").map((l) => {
+      const cls = l.startsWith("+++") || l.startsWith("---") || l.startsWith("diff ")
+        ? "file"
+        : l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "";
+      return el("span", cls, l + "\n");
+    }),
+  );
+  pre.scrollTop = 0;
+}
+
+async function openRepo(path: string) {
+  setStatus("Loading…");
+  try {
+    repo = await invoke<string>("open_repo", { path });
+    const [branches, commits] = await Promise.all([
+      invoke<Branch[]>("branches", { repo }),
+      invoke<Commit[]>("log", { repo }),
+    ]);
+    renderBranches(branches);
+    renderCommits(commits);
+    $("#diff").textContent = "";
+    $<HTMLInputElement>("#repo-path").value = repo;
+    try { localStorage.setItem("lastRepo", repo); } catch {}
+    setStatus(`${commits.length} commits`);
+    if (commits.length) selectCommit(commits[0].sha);
+  } catch (e) {
+    setStatus(String(e));
+  }
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  $("#open-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    openRepo($<HTMLInputElement>("#repo-path").value.trim());
+  });
+  let last: string | null = null;
+  try { last = localStorage.getItem("lastRepo"); } catch {}
+  if (last) openRepo(last);
+});

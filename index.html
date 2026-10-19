@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>smartgit-clone</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <form id="open-form" class="toolbar">
+      <input id="repo-path" placeholder="/path/to/repository" spellcheck="false" aria-label="Repository path" />
+      <button type="submit">Open</button>
+      <span id="status" role="status"></span>
+    </form>
+    <main class="layout">
+      <nav id="branches" class="pane" aria-label="Branches"></nav>
+      <section class="pane commits-pane">
+        <table id="commits">
+          <thead>
+            <tr><th>Graph</th><th>Message</th><th>Author</th><th>Date</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
+      <pre id="diff" class="pane" aria-label="Commit details"></pre>
+    </main>
+  </body>
+</html>
