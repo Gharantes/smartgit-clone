@@ -1,0 +1,72 @@
+# SmartGit analysis
+
+Notes from a static look at SmartGit 26.1.057 (Linux package, `/opt/smartgit`), used to scope this
+clone. Nothing here is SmartGit code or assets; it is a description of observed architecture and
+features, written in our own words.
+
+Evidence comes from the shipped files only (jar inventory, string constants, helper scripts, the
+UI translation template). The app was not run, and obfuscated classes were not decompiled.
+
+## Architecture
+
+| Area | Observed | Confidence |
+|------|----------|------------|
+| Runtime | Java app with a bundled JRE, UI built on SWT (native widgets, no web view) | Observed |
+| Code | `lib/smartgit.jar`, 9,068 classes; 8,940 have obfuscated names | Observed |
+| Git writes | Bundled Git in `/opt/smartgit/git/`, invoked as a CLI (`write-tree`, `commit-tree`, `update-index`, `status --porcelain`, `worktree`, `subtree`, `bisect`) | Observed |
+| Git reads | Strings for the index format (`DIRC`), `commit-graph` and `packed-refs`; no JGit present. Likely reads repository state directly in Java | Inferred |
+| Credentials | `askpass.sh` starts a small Java helper that prompts for passwords | Observed |
+| SSH | `smartssh.sh` starts its own SSH client built on `sshj` | Observed |
+| Interactive rebase | `irebase.sh` is set as the rebase sequence editor | Observed |
+| Hosting | GitHub (REST + GraphQL), GitLab, Bitbucket, Azure DevOps, with OAuth via a local callback page | Observed |
+| AI | Anthropic, OpenAI, Mistral and Ollama endpoints; used for commit messages and commit annotations | Observed |
+| Libraries | bouncycastle, sshj, flexmark (Markdown), pebble (templates), antlr, JNA, snakeyaml | Observed |
+
+The pattern worth copying: **read fast in-process, write through the real `git` binary**, and
+plug custom helpers into Git's `GIT_ASKPASS` / `GIT_SSH` / `GIT_SEQUENCE_EDITOR` hooks so the UI
+stays in control of prompts and rebase todo lists.
+
+## Feature inventory
+
+Derived from the UI translation template (about 4,600 strings, 313 menu actions), grouped by area
+and ranked by how much UI each area has.
+
+1. **Log window** — commit graph with coloring modes, branches panel with sorting/sectioning,
+   files and changes panels, journal (unpushed commits), line history, review comments.
+2. **Preferences and repository settings** — the largest dialogs; ref grouping, tools, hosting
+   accounts, AI setup, spell check, proxy, keyboard shortcuts, toolbar customization.
+3. **Blame and history explorer** (DeepGit) — blame perspectives, line origins, follow renames,
+   ignore whitespace-only changes.
+4. **Core operations** — clone, fetch, pull (merge or rebase), push / push to / force push,
+   commit (amend, select message from log), stage/unstage, discard, clean, ignore, stash
+   (save, apply, rename, drop, stash selection).
+5. **Branching** — checkout, add/rename/delete branch, tracking setup, tags, merge with options,
+   cherry-pick, revert, reset (simple and advanced).
+6. **History editing** — interactive rebase, squash, split commit, fixup, edit message or
+   author, undo last commit, rollback to commit.
+7. **Conflicts and diffs** — three-way conflict solver, index editor, file compare, external
+   diff/merge tool configuration.
+8. **Workflows** — Git-Flow (feature, release, hotfix, support), submodules, subtrees,
+   worktrees, LFS (track, lock, prune), bisect, notes.
+9. **Hosting integration** — create/merge/close pull requests, review comments, open in browser,
+   CI status.
+10. **AI** — generate and reword commit messages, annotate commits.
+
+## Suggested milestones
+
+Each milestone ends with something usable on a real repository.
+
+1. **Read-only viewer** — open a repo, show branches and a commit graph, show a commit's diff.
+2. **Daily loop** — working tree status, stage/unstage, commit, discard, fetch/pull/push.
+3. **Branching** — checkout, branch/tag management, merge, cherry-pick, revert, reset, stash.
+4. **Conflicts** — three-way conflict solver and file compare.
+5. **History editing** — interactive rebase driven by our own sequence editor hook.
+6. **Credentials and SSH** — askpass/SSH helper so prompts appear in the UI.
+7. **Workflows** — submodules, worktrees, LFS, Git-Flow, bisect.
+8. **Hosting and AI** — pull requests for GitHub/GitLab, then AI commit messages.
+
+## Open questions
+
+- Confirm whether SmartGit reads objects and packfiles in Java or only the index and refs.
+  This decides how much of a fast reader we need before milestone 1 feels responsive.
+- Pick our stack (e.g. Tauri, Qt, or JVM + SWT/JavaFX); the analysis does not constrain it.
