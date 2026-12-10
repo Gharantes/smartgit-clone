@@ -1,0 +1,113 @@
+# TODO — basic SmartGit features
+
+Goal: the daily loop from SmartGit's Log window. Open a repo from a list, see what changed, read the
+diff, commit, create and switch branches, pull and push.
+
+Already done: commit list with graph, branches/tags sidebar, full `git show` of the selected commit.
+
+Effort is for one person who knows the codebase. Total: about **4 days**, plus about 1 day if
+HTTPS password prompts must work (task 7.4).
+
+## Decisions needed before coding
+
+| # | Question | Affects |
+|---|----------|---------|
+| D1 | Repo list: add a repo by typing the path (works today), or with a folder picker? The picker needs `tauri-plugin-dialog`, a new dependency. | 2 |
+| D2 | Commit: stage files first with Stage/Unstage (SmartGit style), or tick files in the list and commit only those? | 5 |
+| D3 | Changes view: unified diff only, or also Side by Side? Side by Side is task 4.4 (+4 h). | 4 |
+| D4 | Pull: merge, rebase, or fast-forward only? Fixed, or chosen each time like SmartGit? | 7 |
+| D5 | Selecting a commit: keep the full `git show` text, or show its file list in the Files pane and the diff per file, like the working tree? | 3, 4 |
+
+### Answers
+D1. Folder picker.
+D2. Stage/Unstage.
+D3. I do not know what you mean by side by side. I don't know the difference. 
+D4. I want the pull button here to do the same thing as the pull button does on Smartgit.
+D5. File list in the Files pane and the diff per file, like the working tree.
+
+
+## Tasks
+
+### 1. Groundwork (~3 h)
+
+| Task | What | Effort |
+|------|------|--------|
+| 1.1 | Make the Tauri commands `async` (or run git in `spawn_blocking`). Sync commands run on the main thread, so a slow `pull` would freeze the window. | 30 min |
+| 1.2 | `git()` helper: accept stdin (for the commit message) and set `GIT_TERMINAL_PROMPT=0` so git fails instead of hanging on a prompt. | 30 min |
+| 1.3 | One `refresh()` in the UI: reload branches, log and status after every write and when the window regains focus. | 30 min |
+| 1.4 | New layout: repos and branches on the left, graph in the middle, Files on the right, Changes at the bottom (as in the screenshot). | 1.5 h |
+
+### 2. Repo list (~2 h)
+
+| Task | What | Effort |
+|------|------|--------|
+| 2.1 | Keep a list of repo paths in `localStorage` (today only `lastRepo` is saved). Add with the path box, remove from a context menu. | 45 min |
+| 2.2 | Show each repo's current branch next to its name: new command `head_branch(repo)` using `git branch --show-current`. | 30 min |
+| 2.3 | Click a repo to open it; highlight the open one. | 15 min |
+| 2.4 | Folder picker (only if D1 says so). | 30 min |
+
+### 3. Working tree status (~3 h)
+
+| Task | What | Effort |
+|------|------|--------|
+| 3.1 | New command `status(repo)`: parse `git status --porcelain=v2 -z --untracked-files=all` into path, old path (renames), index state and worktree state. | 1.5 h |
+| 3.2 | Rust unit tests for the parser: modified, added, deleted, renamed, untracked, conflicted, path with spaces. | 30 min |
+| 3.3 | "Working Tree (N changed)" row at the top of the graph, above HEAD, hidden when clean. | 30 min |
+| 3.4 | Selecting that row fills the Files pane: name, state icon/label, staged or not. | 30 min |
+
+### 4. Changes view (~3 h, +4 h with Side by Side)
+
+| Task | What | Effort |
+|------|------|--------|
+| 4.1 | New command `file_diff(repo, path, staged)`: `git diff -- <path>` (index vs working tree) or `git diff --cached -- <path>` (HEAD vs index). Path always after `--`. | 45 min |
+| 4.2 | Untracked files: `git diff --no-index /dev/null <path>` exits 1 when files differ, so `git()` must treat that as success here. | 45 min |
+| 4.3 | "Changes of `<file>` (`<state>`) — Index vs. Working Tree" header, reuse `renderDiff`, line numbers in a gutter. Binary files show a one-line note. | 1.5 h |
+| 4.4 | Side by Side view (only if D3 says so). | 4 h |
+
+### 5. Commit (~3 h)
+
+| Task | What | Effort |
+|------|------|--------|
+| 5.1 | Commands `stage(repo, paths)` → `git add -- <paths>` and `unstage(repo, paths)` → `git restore --staged -- <paths>`. Shape depends on D2. | 45 min |
+| 5.2 | Command `commit(repo, message)` → `git commit -F -`, message on stdin. Show hook output and errors in the status bar. | 45 min |
+| 5.3 | Commit box under the Files pane: message field, Commit button disabled when nothing is staged or the message is empty. | 1 h |
+| 5.4 | After commit: refresh, select the new commit. | 30 min |
+
+### 6. Branches (~3 h)
+
+| Task | What | Effort |
+|------|------|--------|
+| 6.1 | Mark the current branch in the sidebar: add `%(HEAD)` to the existing `for-each-ref` format. Also show `HEAD → branch` on the commit row. | 30 min |
+| 6.2 | Command `create_branch(repo, name, start, checkout)` → `git branch` or `git switch -c`. Check the name with `git check-ref-format --branch` first. | 45 min |
+| 6.3 | UI: "New branch" from the sidebar (start at HEAD) and from a commit's context menu (start at that commit). | 45 min |
+| 6.4 | Command `switch_branch(repo, name)` → `git switch <name>`; for a remote branch `git switch --track <remote>/<name>`. Double-click a branch to switch. | 45 min |
+| 6.5 | Local changes that block the switch: show git's message as is. No auto-stash. | 15 min |
+
+### 7. Pull and push (~4 h, +1 day for 7.4)
+
+| Task | What | Effort |
+|------|------|--------|
+| 7.1 | Command `pull(repo)` with the mode from D4. Conflicts: report them and show the conflicted files in the working tree; resolving them is out of scope. | 1 h |
+| 7.2 | Command `push(repo)` → `git push`; branch without upstream → `git push -u origin <branch>` (ask first if there is more than one remote). | 1 h |
+| 7.3 | Pull/Push toolbar buttons, busy state, git's output in the status bar, refresh at the end. Show ahead/behind counts on the current branch. | 2 h |
+| 7.4 | HTTPS password prompts in the UI: a `GIT_ASKPASS` helper that calls back into the app. Without it, SSH keys and already configured credential helpers work; plain passwords fail with a clear error. | 1 day |
+
+### 8. Using rea (~1 h, before tasks 5 to 7)
+
+SmartGit's classes are obfuscated, so rea is for the string constants and the git commands it runs,
+not for its logic.
+
+| Task | What | Effort |
+|------|------|--------|
+| 8.1 | Search `/opt/smartgit/lib/smartgit.jar` strings for the git arguments SmartGit uses for commit, switch, pull and push, so our commands match its behavior. Not checked yet: which rea tool reads a JAR. | 45 min |
+| 8.2 | Read `askpass.sh` to see how SmartGit hands the password prompt back to its UI (input for 7.4). | 15 min |
+
+## Suggested order
+
+1 → 3 → 4 → 5 → 6 → 2 → 8 → 7. Each step ends with something usable: after 5 you can commit from
+the app; after 7 the daily loop is complete.
+
+## Out of scope
+
+Amend, discard, stash, merge, rebase, conflict solver, tags, fetch on its own, delete/rename branch.
+They are in [docs/smartgit-analysis.md](docs/smartgit-analysis.md) for later.
