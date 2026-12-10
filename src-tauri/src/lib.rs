@@ -1,5 +1,6 @@
 use serde::Serialize;
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 // shortcut: log is capped at this many commits, add paging when big repos feel incomplete.
 const LOG_LIMIT: &str = "5000";
@@ -21,13 +22,26 @@ struct Branch {
     sha: String,
 }
 
-/// Runs `git -C <repo> <args>` and returns stdout, or stderr as the error.
-fn git(repo: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("git")
+/// Runs `git -C <repo> <args>` with `input` on stdin; returns stdout, or stderr as the error.
+fn git(repo: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {
+    let mut child = Command::new("git")
         .args(["-C", repo, "-c", "core.quotepath=off", "--no-pager"])
         .args(args)
-        .output()
+        // Fail instead of waiting for a username/password nobody can type.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("could not run git: {e}"))?;
+    let out = std::thread::scope(|s| {
+        // The pipe moves into the thread, so it closes (EOF for git) once written.
+        if let (Some(mut pipe), Some(text)) = (child.stdin.take(), input) {
+            s.spawn(move || pipe.write_all(text.as_bytes()));
+        }
+        child.wait_with_output()
+    })
+    .map_err(|e| format!("could not run git: {e}"))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -38,13 +52,13 @@ fn git(repo: &str, args: &[&str]) -> Result<String, String> {
 /// Returns the repository's top-level directory.
 #[tauri::command(async)]
 fn open_repo(path: String) -> Result<String, String> {
-    Ok(git(&path, &["rev-parse", "--show-toplevel"])?.trim().to_owned())
+    Ok(git(&path, &["rev-parse", "--show-toplevel"], None)?.trim().to_owned())
 }
 
 #[tauri::command(async)]
 fn branches(repo: String) -> Result<Vec<Branch>, String> {
     let fmt = "--format=%(refname)%00%(refname:short)%00%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)";
-    let out = git(&repo, &["for-each-ref", fmt, "refs/heads", "refs/remotes", "refs/tags"])?;
+    let out = git(&repo, &["for-each-ref", fmt, "refs/heads", "refs/remotes", "refs/tags"], None)?;
     Ok(out
         .lines()
         .filter_map(|line| {
@@ -61,7 +75,7 @@ fn branches(repo: String) -> Result<Vec<Branch>, String> {
 #[tauri::command(async)]
 fn log(repo: String) -> Result<Vec<Commit>, String> {
     let fmt = "--format=%H%x00%P%x00%an%x00%at%x00%D%x00%s";
-    let out = git(&repo, &["log", "--exclude=refs/stash", "--all", "--date-order", "-n", LOG_LIMIT, fmt])?;
+    let out = git(&repo, &["log", "--exclude=refs/stash", "--all", "--date-order", "-n", LOG_LIMIT, fmt], None)?;
     Ok(out
         .lines()
         .filter_map(|line| {
@@ -85,7 +99,7 @@ fn show(repo: String, sha: String) -> Result<String, String> {
     if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(format!("invalid commit id: {sha}"));
     }
-    git(&repo, &["show", "--no-color", "--no-ext-diff", "--format=fuller", "--stat", "--patch", &sha])
+    git(&repo, &["show", "--no-color", "--no-ext-diff", "--format=fuller", "--stat", "--patch", &sha], None)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -95,4 +109,15 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![open_repo, branches, log, show])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::git;
+
+    #[test]
+    fn git_reads_stdin() {
+        let sha = git(".", &["hash-object", "--stdin"], Some("hello\n")).unwrap();
+        assert_eq!(sha.trim(), "ce013625030ba8dba906f756967f9e9ca394464a");
+    }
 }
