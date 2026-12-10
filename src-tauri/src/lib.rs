@@ -36,12 +36,12 @@ fn git(repo: &str, args: &[&str]) -> Result<String, String> {
 }
 
 /// Returns the repository's top-level directory.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_repo(path: String) -> Result<String, String> {
     Ok(git(&path, &["rev-parse", "--show-toplevel"])?.trim().to_owned())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn branches(repo: String) -> Result<Vec<Branch>, String> {
     let fmt = "--format=%(refname)%00%(refname:short)%00%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)";
     let out = git(&repo, &["for-each-ref", fmt, "refs/heads", "refs/remotes", "refs/tags"])?;
@@ -58,7 +58,7 @@ fn branches(repo: String) -> Result<Vec<Branch>, String> {
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn log(repo: String) -> Result<Vec<Commit>, String> {
     let fmt = "--format=%H%x00%P%x00%an%x00%at%x00%D%x00%s";
     let out = git(&repo, &["log", "--exclude=refs/stash", "--all", "--date-order", "-n", LOG_LIMIT, fmt])?;
@@ -79,7 +79,7 @@ fn log(repo: String) -> Result<Vec<Commit>, String> {
 }
 
 /// Returns the commit header, stat and patch as plain text.
-#[tauri::command]
+#[tauri::command(async)]
 fn show(repo: String, sha: String) -> Result<String, String> {
     // Only accept an object id, so the value can never be read as a git option.
     if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
