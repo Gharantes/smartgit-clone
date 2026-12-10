@@ -10,6 +10,7 @@ const COLORS = ["#4e8ef7", "#e5534b", "#3fb950", "#d29922", "#a371f7", "#db61a2"
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 let repo = "";
+let selected = "";
 
 function setStatus(text: string) {
   $("#status").textContent = text;
@@ -104,11 +105,16 @@ function renderCommits(commits: Commit[]) {
   );
 }
 
-async function selectCommit(sha: string, scroll = false) {
+function markSelected(sha: string, scroll = false) {
   for (const tr of document.querySelectorAll("#commits tr.selected")) tr.classList.remove("selected");
   const tr = document.querySelector<HTMLElement>(`#commits tr[data-sha="${sha}"]`);
   tr?.classList.add("selected");
   if (scroll) tr?.scrollIntoView({ block: "center" });
+}
+
+async function selectCommit(sha: string, scroll = false) {
+  selected = sha;
+  markSelected(sha, scroll);
   try {
     renderDiff(await invoke<string>("show", { repo, sha }));
   } catch (e) {
@@ -129,24 +135,40 @@ function renderDiff(text: string) {
   pre.scrollTop = 0;
 }
 
+/** Reloads branches and log of the open repo, keeping the selected commit if it still exists. */
+async function refresh() {
+  if (!repo) return;
+  const current = repo;
+  try {
+    const [branches, commits] = await Promise.all([
+      invoke<Branch[]>("branches", { repo: current }),
+      invoke<Commit[]>("log", { repo: current }),
+    ]);
+    if (current !== repo) return; // another repo was opened meanwhile
+    renderBranches(branches);
+    renderCommits(commits);
+    setStatus(`${commits.length} commits`);
+    if (commits.some((c) => c.sha === selected)) markSelected(selected);
+    else if (commits.length) selectCommit(commits[0].sha);
+    else $("#diff").textContent = "";
+  } catch (e) {
+    setStatus(String(e));
+  }
+}
+
 async function openRepo(path: string) {
   setStatus("Loading…");
   try {
     repo = await invoke<string>("open_repo", { path });
-    const [branches, commits] = await Promise.all([
-      invoke<Branch[]>("branches", { repo }),
-      invoke<Commit[]>("log", { repo }),
-    ]);
-    renderBranches(branches);
-    renderCommits(commits);
-    $("#diff").textContent = "";
-    $<HTMLInputElement>("#repo-path").value = repo;
-    try { localStorage.setItem("lastRepo", repo); } catch {}
-    setStatus(`${commits.length} commits`);
-    if (commits.length) selectCommit(commits[0].sha);
   } catch (e) {
     setStatus(String(e));
+    return;
   }
+  selected = "";
+  $("#diff").textContent = "";
+  $<HTMLInputElement>("#repo-path").value = repo;
+  try { localStorage.setItem("lastRepo", repo); } catch {}
+  await refresh();
 }
 
 window.addEventListener("DOMContentLoaded", () => {
@@ -158,3 +180,5 @@ window.addEventListener("DOMContentLoaded", () => {
   try { last = localStorage.getItem("lastRepo"); } catch {}
   if (last) openRepo(last);
 });
+
+window.addEventListener("focus", refresh);
