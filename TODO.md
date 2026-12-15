@@ -112,7 +112,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.20** An SSH key with a passphrase and no agent: when the app is started from a terminal, ssh asks for the passphrase on that terminal and the pull waits. Same fix as 7.4. (with 7.4)
 - [x] **9.21** A long pull or push only shows "Pulling…" / "Pushing…" until it ends: no progress, and no way to cancel it. (2 h)
 - [x] **9.22** Remember passwords: SmartGit has its own git `credential.helper`; here passwords are only kept if git already has a credential helper configured. Decided: left to git's credential helper and ssh-agent, noted in the README. (decided)
-- [ ] **9.23** Side by Side: the left and right halves scroll sideways separately; scrolling one does not move the other. (30 min)
+- [x] **9.23** Side by Side: the left and right halves scroll sideways separately; scrolling one does not move the other. (30 min)
 - [ ] **9.24** Side by Side: a changed line is colored as a whole; the changed words inside it are not highlighted. (2 h)
 - [ ] **9.25** Pane sizes are kept between launches but not refitted when the window gets smaller: a pane can end up cut off until a splitter is dragged. (30 min)
 - [ ] **9.26** Files pane: Shift+Arrow does not extend the selection; only Shift+click and Ctrl+A select several files from the keyboard side. (15 min)
@@ -127,6 +127,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.35** Stop on Windows uses `taskkill /T /F`; not run on Windows. (30 min)
 - [ ] **9.36** A failed pull or push shows only what git printed after its last progress line; a warning printed before the transfer is not shown. (30 min)
 - [ ] **9.37** Pull/push progress and Stop were checked in headless Chromium with mocked git only, not in the real app window. (15 min)
+- [ ] **9.38** Side by Side scrolling together was checked in headless Chromium only (scroll events fired by hand), not in the real app window. (10 min)
 
 ## Suggested order
 

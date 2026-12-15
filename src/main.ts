@@ -694,7 +694,17 @@ function renderDiff(text: string, title = "", compare = false) {
       col.append(...rows.map((r) => sideLine(r[side], side === "left" ? r[side]?.old : r[side]?.new)));
       return col;
     };
-    pre.replaceChildren(column("left"), column("right"));
+    const [left, right] = [column("left"), column("right")];
+    pre.style.removeProperty("--row-width");
+    pre.replaceChildren(left, right);
+    // Same content width on both sides, so they scroll sideways together to the same end.
+    pre.style.setProperty("--row-width", `${Math.max(left.scrollWidth, right.scrollWidth)}px`);
+    const follow = (from: HTMLElement, to: HTMLElement) =>
+      from.addEventListener("scroll", () => {
+        if (to.scrollLeft !== from.scrollLeft) to.scrollLeft = from.scrollLeft;
+      });
+    follow(left, right);
+    follow(right, left);
   } else {
     pre.replaceChildren(
       ...lines.map((l) => {

@@ -265,7 +265,7 @@ dialog .indent, #co-name { margin-left: 24px; }
 
 #diff.split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #diff.split .col { min-width: 0; overflow-x: auto; }
-#diff.split .row { display: block; height: 1.45em; }
+#diff.split .row { display: block; height: 1.45em; min-width: var(--row-width, auto); }
 #diff.split .gap { background: var(--bg-alt); }
 
 #diff .add { color: var(--add); }
