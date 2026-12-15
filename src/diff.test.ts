@@ -51,3 +51,22 @@ test("side by side pairs removed with added lines and leaves gaps for the rest",
     ],
   );
 });
+
+test("combined conflict diff gets colors, first-parent and result line numbers", () => {
+  const lines = parseDiff(
+    ["diff --cc a.txt", "@@@ -1,3 -1,3 +1,7 @@@", "  1", "++<<<<<<< HEAD", " +M", "++=======", "+ O", "++>>>>>>> o", "- x", "  3", ""].join("\n"),
+  );
+  assert.deepEqual(
+    lines.slice(2).map((l) => [l.cls, l.old ?? null, l.new ?? null]),
+    [
+      ["", 1, 1],
+      ["add", null, 2],
+      ["add", 2, 3],
+      ["add", null, 4],
+      ["add", null, 5],
+      ["add", null, 6],
+      ["del", 3, null],
+      ["", 4, 7],
+    ],
+  );
+});

@@ -1,22 +1,30 @@
 export type DiffLine = { text: string; cls: "" | "add" | "del" | "hunk" | "file"; old?: number; new?: number };
 
-/** Classifies patch lines and numbers the ones inside hunks, on the old and the new side. */
+/** Classifies patch lines and numbers the ones inside hunks, on the old and the new side.
+ * Combined diffs (conflicts, `@@@`) have one prefix column per parent; old is the first parent. */
 export function parseDiff(text: string): DiffLine[] {
   let oldN = 0;
   let newN = 0;
+  let parents = 1;
   let inHunk = false;
   return text.replace(/\n$/, "").split("\n").map((l): DiffLine => {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l);
+    const hunk = /^(@{2,}) -(\d+)(?:,\d+)?(?: -\d+(?:,\d+)?)* \+(\d+)/.exec(l);
     if (hunk) {
-      oldN = Number(hunk[1]);
-      newN = Number(hunk[2]);
+      parents = hunk[1].length - 1;
+      oldN = Number(hunk[2]);
+      newN = Number(hunk[3]);
       inHunk = true;
       return { text: l, cls: "hunk" };
     }
-    if (inHunk && l[0] === "+") return { text: l, cls: "add", new: newN++ };
-    if (inHunk && l[0] === "-") return { text: l, cls: "del", old: oldN++ };
-    if (inHunk && l[0] === " ") return { text: l, cls: "", old: oldN++, new: newN++ };
     if (inHunk && l[0] === "\\") return { text: l, cls: "" };
+    const prefix = l.slice(0, parents);
+    if (inHunk && prefix.length === parents && /^[ +-]+$/.test(prefix)) {
+      // A "-" in any column: the line is gone from the result. Otherwise "+" marks parents it is new to.
+      const inNew = !prefix.includes("-");
+      const inOld = inNew ? prefix[0] !== "+" : prefix[0] === "-";
+      const cls = !inNew ? "del" : prefix.includes("+") ? "add" : "";
+      return { text: l, cls, ...(inOld && { old: oldN++ }), ...(inNew && { new: newN++ }) };
+    }
     inHunk = false;
     const file = l.startsWith("diff ") || l.startsWith("--- ") || l.startsWith("+++ ");
     return { text: l, cls: file ? "file" : "" };

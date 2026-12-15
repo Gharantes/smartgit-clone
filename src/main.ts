@@ -420,8 +420,8 @@ function renderDiff(text: string, title = "", compare = false) {
   $("#compare").hidden = !compare;
   $("#diff-mode").setAttribute("aria-pressed", String(splitView()));
   const lines = parseDiff(text);
-  // Text without hunks, like commit details, has no two sides.
-  const split = splitView() && lines.some((l) => l.cls === "hunk");
+  // Text without hunks, like commit details, and combined (conflict) diffs have no two sides.
+  const split = splitView() && lines.some((l) => l.cls === "hunk") && !lines.some((l) => l.text.startsWith("@@@"));
   const pre = $("#diff");
   pre.classList.toggle("split", split);
   if (split) {
