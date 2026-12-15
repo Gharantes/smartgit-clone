@@ -133,11 +133,49 @@ fn log(repo: String) -> Result<Vec<Commit>, String> {
 /// Returns the commit header, stat and patch as plain text.
 #[tauri::command(async)]
 fn show(repo: String, sha: String) -> Result<String, String> {
-    // Only accept an object id, so the value can never be read as a git option.
+    check_sha(&sha)?;
+    git(&repo, &["show", "--no-color", "--format=fuller", "--stat", "--diff-merges=first-parent", &sha], None)
+}
+
+/// Only accepts an object id, so the value can never be read as a git option.
+fn check_sha(sha: &str) -> Result<(), String> {
     if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(format!("invalid commit id: {sha}"));
     }
-    git(&repo, &["show", "--no-color", "--no-ext-diff", "--format=fuller", "--stat", "--patch", &sha], None)
+    Ok(())
+}
+
+/// Files a commit changed (a merge: vs. its first parent), with the change letter in `index`.
+#[tauri::command(async)]
+fn commit_files(repo: String, sha: String) -> Result<Vec<FileStatus>, String> {
+    check_sha(&sha)?;
+    let args = ["diff-tree", "-r", "-z", "-M", "--root", "--no-commit-id", "--name-status", "--diff-merges=first-parent", &sha];
+    Ok(parse_name_status(&git(&repo, &args, None)?))
+}
+
+/// Parses `--name-status -z` output: a status, then one path, or old and new path for R and C.
+fn parse_name_status(out: &str) -> Vec<FileStatus> {
+    let mut tokens = out.split('\0');
+    let mut files = Vec::new();
+    while let Some(status) = tokens.next() {
+        let Some(letter) = status.chars().next() else { continue };
+        let Some(first) = tokens.next() else { break };
+        let (old_path, path) = match letter {
+            'R' | 'C' => (Some(first.to_owned()), tokens.next().unwrap_or_default().to_owned()),
+            _ => (None, first.to_owned()),
+        };
+        files.push(FileStatus { path, old_path, index: letter, worktree: '.' });
+    }
+    files
+}
+
+/// Diff of one file in a commit (a merge: vs. its first parent); `old_path` keeps a rename whole.
+#[tauri::command(async)]
+fn commit_diff(repo: String, sha: String, path: String, old_path: Option<String>) -> Result<String, String> {
+    check_sha(&sha)?;
+    let mut args = vec!["--literal-pathspecs", "show", "--format=", "--no-color", "--no-ext-diff", "-M", "--diff-merges=first-parent", &sha, "--", &path];
+    args.extend(old_path.as_deref());
+    git(&repo, &args, None)
 }
 
 /// Parses `git status --porcelain=v2 -z` output.
@@ -314,14 +352,14 @@ pub fn run() {
             })?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch, pull_command, push_command, remotes, askpass_answer])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch, commit_files, commit_diff, pull_command, push_command, remotes, askpass_answer])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{branches, commit, create_branch, file_diff, pull, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{branches, commit, commit_diff, commit_files, create_branch, file_diff, pull, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -642,6 +680,47 @@ mod tests {
         assert!(!rejected.unwrap_err().is_empty());
         assert_eq!(remote_list.unwrap(), ["origin"]);
         assert!(bare_heads.unwrap().contains("feat feat"));
+    }
+
+    #[test]
+    fn commit_files_and_diffs_cover_rename_root_and_merge() {
+        let (dir, repo) = temp_repo("commit-files");
+        std::fs::write(dir.join("a.txt"), "a\nb\nc\nd\n").unwrap();
+        std::fs::write(dir.join("del.txt"), "x\n").unwrap();
+        stage(repo.clone(), vec!["a.txt".into(), "del.txt".into()]).unwrap();
+        commit(repo.clone(), "root".into()).unwrap();
+        let root = git(&repo, &["rev-parse", "HEAD"], None).unwrap().trim().to_owned();
+        create_branch(repo.clone(), "side".into(), "HEAD".into(), true).unwrap();
+        std::fs::write(dir.join("side.txt"), "s\n").unwrap();
+        stage(repo.clone(), vec!["side.txt".into()]).unwrap();
+        commit(repo.clone(), "side".into()).unwrap();
+        git(&repo, &["switch", "-q", "-"], None).unwrap();
+        git(&repo, &["mv", "a.txt", "b.txt"], None).unwrap();
+        std::fs::write(dir.join("b.txt"), "a\nb\nc\nd\ny\n").unwrap();
+        std::fs::write(dir.join("new.txt"), "n\n").unwrap();
+        std::fs::remove_file(dir.join("del.txt")).unwrap();
+        stage(repo.clone(), vec!["b.txt".into(), "new.txt".into(), "del.txt".into()]).unwrap();
+        commit(repo.clone(), "change".into()).unwrap();
+        let change = git(&repo, &["rev-parse", "HEAD"], None).unwrap().trim().to_owned();
+        git(&repo, &["merge", "-q", "--no-edit", "side"], None).unwrap();
+        let merge = git(&repo, &["rev-parse", "HEAD"], None).unwrap().trim().to_owned();
+
+        let letters = |sha: &str| -> Vec<String> {
+            commit_files(repo.clone(), sha.into()).unwrap().iter().map(|f| format!("{} {:?} {}", f.index, f.old_path, f.path)).collect()
+        };
+        let (root_files, change_files, merge_files) = (letters(&root), letters(&change), letters(&merge));
+        let rename = commit_diff(repo.clone(), change.clone(), "b.txt".into(), Some("a.txt".into()));
+        let merged = commit_diff(repo.clone(), merge.clone(), "side.txt".into(), None);
+        let bad = commit_files(repo.clone(), "--all".into());
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(root_files, ["A None a.txt", "A None del.txt"]);
+        assert_eq!(change_files, ["R Some(\"a.txt\") b.txt", "D None del.txt", "A None new.txt"]);
+        assert_eq!(merge_files, ["A None side.txt"]);
+        let rename = rename.unwrap();
+        assert!(rename.contains("rename from a.txt") && rename.contains("+y"));
+        assert!(merged.unwrap().contains("+s"));
+        assert!(bad.is_err());
     }
 
     #[test]

@@ -304,7 +304,7 @@ function renderFiles(list: FileStatus[]) {
       tr.addEventListener("click", () => selectFile(tr, f));
       const name = el("td", "name", f.path);
       name.title = f.old_path ? `${f.old_path} → ${f.path}` : f.path;
-      tr.append(name, el("td", "state", state), el("td", "staged", staged));
+      tr.append(name, el("td", "state", state), el("td", "staged", selected === WORKTREE ? staged : ""));
       if (f === keep) selectFile(tr, f);
       return tr;
     }),
@@ -351,21 +351,35 @@ async function stageSelected(command: "stage" | "unstage") {
   }
 }
 
-/** Shows one working tree file's diff: staged changes if all are staged, else unstaged ones. */
+/** Shows one file's diff. Working tree: staged changes if all are staged, else unstaged ones.
+ * Commit: the file's change in that commit; Stage/Unstage stay off. */
 async function selectFile(tr: HTMLElement, f: FileStatus) {
   for (const row of document.querySelectorAll("#files tr.selected")) row.classList.remove("selected");
   tr.classList.add("selected");
-  selectFileButtons(f);
+  const sha = selected;
   const { state, staged } = describe(f);
-  const title = `Changes of ${f.path} (${state}) — ${staged === "Yes" ? "HEAD vs. Index" : "Index vs. Working Tree"}`;
-  try {
-    renderDiff(await invoke<string>("file_diff", { repo, path: f.path, oldPath: f.old_path, staged: staged === "Yes", untracked: f.index === "?" }), title);
-  } catch (e) {
-    renderDiff(String(e), title);
+  let title = `Changes of ${f.path} (${state})`;
+  let request: Promise<string>;
+  if (sha === WORKTREE) {
+    selectFileButtons(f);
+    title += ` — ${staged === "Yes" ? "HEAD vs. Index" : "Index vs. Working Tree"}`;
+    request = invoke<string>("file_diff", { repo, path: f.path, oldPath: f.old_path, staged: staged === "Yes", untracked: f.index === "?" });
+  } else {
+    selectedFile = f;
+    request = invoke<string>("commit_diff", { repo, sha, path: f.path, oldPath: f.old_path });
   }
+  let text: string;
+  try {
+    text = await request;
+  } catch (e) {
+    text = String(e);
+  }
+  if (selected === sha && selectedFile === f) renderDiff(text, title);
 }
 
+/** Selects a commit row: its files go to the Files pane and its details to Changes until a file is picked. */
 async function selectCommit(sha: string, scroll = false) {
+  if (sha !== selected) selectedFile = null;
   selected = sha;
   markSelected(sha, scroll);
   renderDiff("");
@@ -375,9 +389,15 @@ async function selectCommit(sha: string, scroll = false) {
   }
   renderFiles([]);
   try {
-    renderDiff(await invoke<string>("show", { repo, sha }));
+    const [list, details] = await Promise.all([
+      invoke<FileStatus[]>("commit_files", { repo, sha }),
+      invoke<string>("show", { repo, sha }),
+    ]);
+    if (selected !== sha) return;
+    renderFiles(list);
+    renderDiff(details);
   } catch (e) {
-    renderDiff(String(e));
+    if (selected === sha) renderDiff(String(e));
   }
 }
 
@@ -393,11 +413,12 @@ function splitView(): boolean {
 function renderDiff(text: string, title = "") {
   shownDiff = { text, title };
   $("#changes-title").textContent = title;
-  const split = splitView();
-  $("#diff-mode").setAttribute("aria-pressed", String(split));
+  $("#diff-mode").setAttribute("aria-pressed", String(splitView()));
+  const lines = parseDiff(text);
+  // Text without hunks, like commit details, has no two sides.
+  const split = splitView() && lines.some((l) => l.cls === "hunk");
   const pre = $("#diff");
   pre.classList.toggle("split", split);
-  const lines = parseDiff(text);
   if (split) {
     const rows = sideBySide(lines);
     const column = (side: "left" | "right") => {
