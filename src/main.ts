@@ -244,11 +244,24 @@ function showMenu(x: number, y: number, items: [string, () => void][]) {
   menu.querySelector("button")?.focus();
 }
 
+/** Log on screen and its graph layout, so an unchanged log is not redrawn. */
+let drawn: { commits: Commit[]; rows: GraphRow[]; width: number } | null = null;
+
+const sameLog = (a: Commit[], b: Commit[]) =>
+  a.length === b.length && a.every((c, i) => c.sha === b[i].sha && c.refs.join() === b[i].refs.join());
+
+/** Draws the log; if it is unchanged since the last draw, only the Working Tree row is redrawn. */
 function renderCommits(commits: Commit[], files: FileStatus[]) {
+  const tbody = $("#commits tbody");
+  if (drawn && sameLog(drawn.commits, commits)) {
+    tbody.querySelector("tr.worktree")?.remove();
+    tbody.prepend(...worktreeRow(commits, drawn.rows, files, drawn.width));
+    return;
+  }
   const rows = layout(commits);
   const lanes = Math.max(1, ...rows.map((r) => Math.max(r.before.length, r.after.length, r.lane + 1)));
   const width = Math.min(lanes, 20) * LANE_W;
-  const tbody = $("#commits tbody");
+  drawn = { commits, rows, width };
   tbody.replaceChildren(
     ...worktreeRow(commits, rows, files, width),
     ...commits.map((c, i) => {
