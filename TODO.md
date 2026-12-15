@@ -47,7 +47,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 - [x] **3.1** New command `status(repo)`: parse `git status --porcelain=v2 -z --untracked-files=all` into path, old path (renames), index state and worktree state. (1.5 h)
 - [x] **3.2** Rust unit tests for the parser: modified, added, deleted, renamed, untracked, conflicted, path with spaces. (30 min)
 - [x] **3.3** "Working Tree (N changed)" row at the top of the graph, above HEAD, hidden when clean. (30 min)
-- [ ] **3.4** Selecting that row fills the Files pane: name, state icon/label, staged or not. (30 min)
+- [x] **3.4** Selecting that row fills the Files pane: name, state icon/label, staged or not. (30 min)
 
 ### 4. Changes view (~3 h, +4 h with Side by Side)
 
@@ -95,6 +95,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.3** A long git command (pull, push) holds one Tauri background thread until it ends: move it to `spawn_blocking` if several at once become a problem. (30 min)
 - [ ] **9.4** The README only lists `pnpm test`: add `cargo test` (run in `src-tauri/`) for the Rust tests. (5 min)
 - [ ] **9.5** The Working Tree row has only a dot: draw the line from it down to the HEAD commit, like SmartGit. (1 h)
+- [ ] **9.6** D5 has no task yet: selecting a commit should list its files in the Files pane (`git diff-tree --name-status`), with the diff per file. Today the Files pane is empty for commits and Changes shows the full `git show`. (1.5 h)
 
 ## Suggested order
 

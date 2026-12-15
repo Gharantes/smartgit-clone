@@ -108,9 +108,9 @@ body {
 
 .ref:hover, .ref:focus-visible { background: var(--selected); }
 
-#commits { width: 100%; border-collapse: collapse; table-layout: fixed; }
+#commits, #files table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 
-#commits th {
+#commits th, #files th {
   position: sticky;
   top: 0;
   background: var(--bg-alt);
@@ -124,7 +124,11 @@ body {
 #commits th:nth-child(3) { width: 160px; }
 #commits th:nth-child(4) { width: 170px; }
 
-#commits td {
+#files th:nth-child(2) { width: 90px; }
+#files th:nth-child(3) { width: 60px; }
+#files td.state, #files td.staged { color: var(--muted); }
+
+#commits td, #files td {
   height: 24px;
   padding: 0 8px;
   white-space: nowrap;

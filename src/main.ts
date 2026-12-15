@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { layout, parentLanes, type GraphRow } from "./graph.ts";
+import { describe, type FileStatus } from "./status.ts";
 
 type Commit = { sha: string; parents: string[]; author: string; time: number; subject: string; refs: string[] };
 type Branch = { name: string; kind: "heads" | "remotes" | "tags"; sha: string };
-type FileStatus = { path: string; old_path: string | null; index: string; worktree: string };
 
 const LANE_W = 14;
 const ROW_H = 24;
@@ -12,6 +12,9 @@ const COLORS = ["#4e8ef7", "#e5534b", "#3fb950", "#d29922", "#a371f7", "#db61a2"
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 let repo = "";
 let selected = "";
+let files: FileStatus[] = [];
+/** `selected` value for the Working Tree row. */
+const WORKTREE = "worktree";
 
 function setStatus(text: string) {
   $("#status").textContent = text;
@@ -108,15 +111,6 @@ function renderCommits(commits: Commit[], files: FileStatus[]) {
       for (const r of c.refs) msg.append(el("span", r.startsWith("tag: ") ? "badge tag" : "badge", r));
       msg.append(c.subject);
       tr.append(graph, msg, el("td", "author", c.author), el("td", "date", new Date(c.time * 1000).toLocaleString()));
-      tr.addEventListener("click", () => selectCommit(c.sha));
-      tr.addEventListener("keydown", (e) => {
-        const next = e.key === "ArrowDown" ? tr.nextElementSibling : e.key === "ArrowUp" ? tr.previousElementSibling : null;
-        if (next instanceof HTMLElement && next.dataset.sha) {
-          e.preventDefault();
-          next.focus();
-          selectCommit(next.dataset.sha!);
-        }
-      });
       return tr;
     }),
   );
@@ -127,6 +121,8 @@ function worktreeRow(commits: Commit[], rows: GraphRow[], files: FileStatus[], w
   if (!files.length) return [];
   const head = commits.findIndex((c) => c.refs.some((r) => r === "HEAD" || r.startsWith("HEAD -> ")));
   const tr = el("tr", "worktree");
+  tr.dataset.sha = WORKTREE;
+  tr.tabIndex = 0;
   const graph = el("td", "graph");
   graph.append(worktreeCell(head < 0 ? 0 : rows[head].lane, width));
   tr.append(graph, el("td", "subject", `Working Tree (${files.length} changed)`), el("td"), el("td"));
@@ -140,9 +136,29 @@ function markSelected(sha: string, scroll = false) {
   if (scroll) tr?.scrollIntoView({ block: "center" });
 }
 
+function renderFiles(list: FileStatus[]) {
+  const tbody = $("#files tbody");
+  tbody.replaceChildren(
+    ...list.map((f) => {
+      const { state, staged } = describe(f);
+      const tr = el("tr");
+      const name = el("td", "name", f.path);
+      name.title = f.old_path ? `${f.old_path} → ${f.path}` : f.path;
+      tr.append(name, el("td", "state", state), el("td", "staged", staged));
+      return tr;
+    }),
+  );
+}
+
 async function selectCommit(sha: string, scroll = false) {
   selected = sha;
   markSelected(sha, scroll);
+  $("#diff").textContent = "";
+  if (sha === WORKTREE) {
+    renderFiles(files);
+    return;
+  }
+  renderFiles([]);
   try {
     renderDiff(await invoke<string>("show", { repo, sha }));
   } catch (e) {
@@ -168,16 +184,20 @@ async function refresh() {
   if (!repo) return;
   const current = repo;
   try {
-    const [branches, commits, files] = await Promise.all([
+    const [branches, commits, status] = await Promise.all([
       invoke<Branch[]>("branches", { repo: current }),
       invoke<Commit[]>("log", { repo: current }),
       invoke<FileStatus[]>("status", { repo: current }),
     ]);
     if (current !== repo) return; // another repo was opened meanwhile
+    files = status;
     renderBranches(branches);
     renderCommits(commits, files);
     setStatus(`${commits.length} commits`);
-    if (commits.some((c) => c.sha === selected)) markSelected(selected);
+    if (selected === WORKTREE && files.length) {
+      markSelected(selected);
+      renderFiles(files);
+    } else if (commits.some((c) => c.sha === selected)) markSelected(selected);
     else if (commits.length) selectCommit(commits[0].sha);
     else $("#diff").textContent = "";
   } catch (e) {
@@ -201,6 +221,20 @@ async function openRepo(path: string) {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
+  const rows = $("#commits tbody");
+  rows.addEventListener("click", (e) => {
+    const tr = (e.target as Element).closest<HTMLElement>("tr[data-sha]");
+    if (tr) selectCommit(tr.dataset.sha!);
+  });
+  rows.addEventListener("keydown", (e) => {
+    const tr = (e.target as Element).closest("tr");
+    const next = e.key === "ArrowDown" ? tr?.nextElementSibling : e.key === "ArrowUp" ? tr?.previousElementSibling : null;
+    if (next instanceof HTMLElement && next.dataset.sha) {
+      e.preventDefault();
+      next.focus();
+      selectCommit(next.dataset.sha);
+    }
+  });
   $("#open-form").addEventListener("submit", (e) => {
     e.preventDefault();
     openRepo($<HTMLInputElement>("#repo-path").value.trim());
