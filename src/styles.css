@@ -109,7 +109,7 @@ body {
   color: var(--muted);
 }
 
-#branches ul { list-style: none; margin: 0; padding: 0; }
+.side ul { list-style: none; margin: 0; padding: 0; }
 
 .ref {
   width: 100%;

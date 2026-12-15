@@ -328,6 +328,40 @@ async function refresh(): Promise<Commit[] | undefined> {
   }
 }
 
+/** Repository paths saved in the Repositories pane. */
+function loadRepos(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem("repos") ?? "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRepos(list: string[]) {
+  try { localStorage.setItem("repos", JSON.stringify(list)); } catch {}
+  renderRepos();
+}
+
+const repoName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+/** Lists saved repos by folder name; right-click removes one from the list (not from disk). */
+function renderRepos() {
+  const ul = el("ul");
+  for (const path of loadRepos().sort((a, b) => repoName(a).localeCompare(repoName(b)))) {
+    const btn = el("button", "ref", repoName(path));
+    btn.title = path;
+    btn.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      showMenu(e.clientX, e.clientY, [["Remove from list", () => saveRepos(loadRepos().filter((p) => p !== path))]]);
+    });
+    const li = el("li");
+    li.append(btn);
+    ul.append(li);
+  }
+  $("#repos").replaceChildren(el("h2", undefined, "Repositories"), ul);
+}
+
 async function openRepo(path: string) {
   setStatus("Loading…");
   try {
@@ -340,6 +374,7 @@ async function openRepo(path: string) {
   renderDiff("");
   $<HTMLInputElement>("#repo-path").value = repo;
   try { localStorage.setItem("lastRepo", repo); } catch {}
+  if (!loadRepos().includes(repo)) saveRepos([...loadRepos(), repo]);
   await refresh();
 }
 
@@ -391,6 +426,7 @@ window.addEventListener("DOMContentLoaded", () => {
     e.preventDefault();
     openRepo($<HTMLInputElement>("#repo-path").value.trim());
   });
+  renderRepos();
   let last: string | null = null;
   try { last = localStorage.getItem("lastRepo"); } catch {}
   if (last) openRepo(last);
