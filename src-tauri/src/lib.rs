@@ -224,11 +224,17 @@ fn switch_branch(repo: String, name: String, remote: bool) -> Result<(), String>
     git(&repo, args, None).map(drop)
 }
 
+/// Current branch name, or empty when HEAD is detached.
+#[tauri::command(async)]
+fn head_branch(repo: String) -> Result<String, String> {
+    Ok(git(&repo, &["branch", "--show-current"], None)?.trim().to_owned())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

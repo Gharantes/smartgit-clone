@@ -38,7 +38,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 ### 2. Repo list (~2 h)
 
 - [x] **2.1** Keep a list of repo paths in `localStorage` (today only `lastRepo` is saved). Add with the path box, remove from a context menu. (45 min)
-- [ ] **2.2** Show each repo's current branch next to its name: new command `head_branch(repo)` using `git branch --show-current`. (30 min)
+- [x] **2.2** Show each repo's current branch next to its name: new command `head_branch(repo)` using `git branch --show-current`. (30 min)
 - [ ] **2.3** Click a repo to open it; highlight the open one. (15 min)
 - [ ] **2.4** Folder picker (only if D1 says so). (30 min)
 

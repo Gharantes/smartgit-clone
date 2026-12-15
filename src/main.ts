@@ -314,6 +314,7 @@ async function refresh(): Promise<Commit[] | undefined> {
     files = status;
     updateCommitButton();
     renderBranches(branches);
+    renderRepos();
     renderCommits(commits, files);
     setStatus(`${commits.length} commits`);
     if (selected === WORKTREE && files.length) {
@@ -345,12 +346,16 @@ function saveRepos(list: string[]) {
 
 const repoName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
-/** Lists saved repos by folder name; right-click removes one from the list (not from disk). */
+/** Lists saved repos by folder name and current branch; right-click removes one from the list (not from disk). */
 function renderRepos() {
   const ul = el("ul");
   for (const path of loadRepos().sort((a, b) => repoName(a).localeCompare(repoName(b)))) {
     const btn = el("button", "ref", repoName(path));
     btn.title = path;
+    invoke<string>("head_branch", { repo: path }).then(
+      (branch) => branch && btn.append(el("span", "branch", ` (${branch})`)),
+      () => {}, // a moved or deleted repo just shows no branch
+    );
     btn.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       showMenu(e.clientX, e.clientY, [["Remove from list", () => saveRepos(loadRepos().filter((p) => p !== path))]]);

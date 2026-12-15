@@ -127,6 +127,7 @@ body {
 
 .ref:hover, .ref:focus-visible { background: var(--selected); }
 .ref.current { font-weight: 700; }
+.ref .branch { color: var(--muted); }
 
 #menu {
   position: fixed;
