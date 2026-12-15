@@ -449,7 +449,7 @@ async function selectCommit(sha: string, scroll = false) {
 }
 
 /** Patch and title on screen, kept to redraw when the view mode changes. */
-let shownDiff = { text: "", title: "", compare: false };
+let shownDiff: { text: string; title: string; compare: boolean; mode: boolean | null } = { text: "", title: "", compare: false, mode: null };
 
 /** Side by Side unless the user switched to the one-column view. */
 function splitView(): boolean {
@@ -459,10 +459,14 @@ function splitView(): boolean {
 /** Shows a patch in the Changes pane with line numbers, under `title`: Side by Side or one column.
  * `compare` shows the HEAD/Index/Working Tree choice, for working tree files. */
 function renderDiff(text: string, title = "", compare = false) {
-  shownDiff = { text, title, compare };
+  const old = shownDiff;
+  const mode = splitView();
+  // A refresh that finds the same diff leaves the pane (and its scroll position) as it is.
+  if (text === old.text && title === old.title && compare === old.compare && mode === old.mode) return;
+  shownDiff = { text, title, compare, mode };
   $("#changes-title").textContent = title;
   $("#compare").hidden = !compare;
-  $("#diff-mode").setAttribute("aria-pressed", String(splitView()));
+  $("#diff-mode").setAttribute("aria-pressed", String(mode));
   const lines = parseDiff(text);
   // Text without hunks, like commit details, and combined (conflict) diffs have no two sides.
   const split = splitView() && lines.some((l) => l.cls === "hunk") && !lines.some((l) => l.text.startsWith("@@@"));
@@ -485,7 +489,8 @@ function renderDiff(text: string, title = "", compare = false) {
       }),
     );
   }
-  $("#changes").scrollTop = 0;
+  // The same file with a changed diff keeps its scroll position; anything else starts at the top.
+  if (!title || title !== old.title) $("#changes").scrollTop = 0;
 }
 
 /** One line of a Side by Side column, or a shaded gap where the other side has a line. */
