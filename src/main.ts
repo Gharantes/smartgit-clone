@@ -4,7 +4,7 @@ import { describe, type FileStatus } from "./status.ts";
 import { parseDiff } from "./diff.ts";
 
 type Commit = { sha: string; parents: string[]; author: string; time: number; subject: string; refs: string[] };
-type Branch = { name: string; kind: "heads" | "remotes" | "tags"; sha: string };
+type Branch = { name: string; kind: "heads" | "remotes" | "tags"; sha: string; current: boolean };
 
 const LANE_W = 14;
 const ROW_H = 24;
@@ -87,7 +87,8 @@ function renderBranches(branches: Branch[]) {
     nav.append(el("h2", undefined, title));
     const ul = el("ul");
     for (const b of items) {
-      const btn = el("button", "ref", b.name);
+      const btn = el("button", b.current ? "ref current" : "ref", b.current ? `▶ ${b.name}` : b.name);
+      if (b.current) btn.setAttribute("aria-current", "true");
       btn.addEventListener("click", () => selectCommit(b.sha, true));
       const li = el("li");
       li.append(btn);

@@ -20,6 +20,8 @@ struct Branch {
     name: String,
     kind: String,
     sha: String,
+    /// The branch HEAD points to.
+    current: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -74,7 +76,7 @@ fn open_repo(path: String) -> Result<String, String> {
 
 #[tauri::command(async)]
 fn branches(repo: String) -> Result<Vec<Branch>, String> {
-    let fmt = "--format=%(refname)%00%(refname:short)%00%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)";
+    let fmt = "--format=%(refname)%00%(refname:short)%00%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%00%(HEAD)";
     let out = git(&repo, &["for-each-ref", fmt, "refs/heads", "refs/remotes", "refs/tags"], None)?;
     Ok(out
         .lines()
@@ -83,8 +85,9 @@ fn branches(repo: String) -> Result<Vec<Branch>, String> {
             let full = f.next()?;
             let name = f.next()?.to_owned();
             let sha = f.next()?.to_owned();
+            let current = f.next()? == "*";
             let kind = full.split('/').nth(1)?.to_owned();
-            (!full.ends_with("/HEAD")).then_some(Branch { name, kind, sha })
+            (!full.ends_with("/HEAD")).then_some(Branch { name, kind, sha, current })
         })
         .collect())
 }
@@ -208,7 +211,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{commit, file_diff, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{branches, commit, file_diff, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -321,6 +324,20 @@ mod tests {
         assert!(!nothing.unwrap_err().is_empty(), "error must explain itself");
         assert!(done.unwrap().contains("Subject with"));
         assert_eq!(logged.unwrap().trim_end(), message);
+    }
+
+    #[test]
+    fn branches_marks_only_the_current_one() {
+        let (dir, repo) = temp_repo("branches");
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        stage(repo.clone(), vec!["a.txt".into()]).unwrap();
+        commit(repo.clone(), "base".into()).unwrap();
+        git(&repo, &["switch", "-qc", "feature"], None).unwrap();
+        git(&repo, &["tag", "v1"], None).unwrap();
+        let list = branches(repo.clone());
+        std::fs::remove_dir_all(&dir).unwrap();
+        let current: Vec<_> = list.unwrap().into_iter().filter(|b| b.current).map(|b| (b.kind, b.name)).collect();
+        assert_eq!(current, [("heads".to_owned(), "feature".to_owned())]);
     }
 
     #[test]
