@@ -79,7 +79,9 @@ function worktreeCell(lane: number, width: number): SVGSVGElement {
 
 function renderBranches(branches: Branch[]) {
   const nav = $("#branches");
-  nav.replaceChildren();
+  const add = el("button", "ref", "New branch…");
+  add.addEventListener("click", () => openBranchDialog("HEAD"));
+  nav.replaceChildren(add);
   const groups: [Branch["kind"], string][] = [["heads", "Local branches"], ["remotes", "Remote branches"], ["tags", "Tags"]];
   for (const [kind, title] of groups) {
     const items = branches.filter((b) => b.kind === kind);
@@ -96,6 +98,46 @@ function renderBranches(branches: Branch[]) {
     }
     nav.append(ul);
   }
+}
+
+/** Opens the New branch dialog for a branch starting at `start` (HEAD or a commit id). */
+function openBranchDialog(start: string) {
+  const dialog = $<HTMLDialogElement>("#branch-dialog");
+  dialog.dataset.start = start;
+  $("#branch-start").textContent = start === "HEAD" ? "HEAD" : start.slice(0, 8);
+  $<HTMLInputElement>("#branch-name").value = "";
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+
+async function createBranch(name: string, start: string, checkout: boolean) {
+  try {
+    await invoke("create_branch", { repo, name, start, checkout });
+    await refresh();
+    setStatus(checkout ? `Switched to new branch ${name}` : `Created branch ${name}`);
+  } catch (e) {
+    setStatus(String(e));
+  }
+}
+
+/** Shows a right-click menu at (x, y); it closes on the next click or Escape. */
+function showMenu(x: number, y: number, items: [string, () => void][]) {
+  const menu = $("#menu");
+  menu.replaceChildren(
+    ...items.map(([label, run]) => {
+      const b = el("button", undefined, label);
+      b.setAttribute("role", "menuitem");
+      b.addEventListener("click", () => {
+        menu.hidden = true;
+        run();
+      });
+      return b;
+    }),
+  );
+  menu.style.left = `${x}px`;
+  menu.style.top = `${y}px`;
+  menu.hidden = false;
+  menu.querySelector("button")?.focus();
 }
 
 function renderCommits(commits: Commit[], files: FileStatus[]) {
@@ -295,6 +337,28 @@ window.addEventListener("DOMContentLoaded", () => {
   rows.addEventListener("click", (e) => {
     const tr = (e.target as Element).closest<HTMLElement>("tr[data-sha]");
     if (tr) selectCommit(tr.dataset.sha!);
+  });
+  rows.addEventListener("contextmenu", (e) => {
+    const sha = (e.target as Element).closest<HTMLElement>("tr[data-sha]")?.dataset.sha;
+    if (!sha || sha === WORKTREE) return;
+    e.preventDefault();
+    selectCommit(sha);
+    showMenu(e.clientX, e.clientY, [["New branch…", () => openBranchDialog(sha)]]);
+  });
+  const menu = $("#menu");
+  document.addEventListener("pointerdown", (e) => {
+    if (!menu.contains(e.target as Node)) menu.hidden = true;
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") menu.hidden = true;
+  });
+  const dialog = $<HTMLDialogElement>("#branch-dialog");
+  $("#branch-cancel").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => {
+    const name = $<HTMLInputElement>("#branch-name").value.trim();
+    if (dialog.returnValue === "create" || dialog.returnValue === "switch") {
+      createBranch(name, dialog.dataset.start!, dialog.returnValue === "switch");
+    }
   });
   rows.addEventListener("keydown", (e) => {
     const tr = (e.target as Element).closest("tr");

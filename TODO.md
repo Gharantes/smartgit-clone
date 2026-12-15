@@ -67,7 +67,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 
 - [x] **6.1** Mark the current branch in the sidebar: add `%(HEAD)` to the existing `for-each-ref` format. Also show `HEAD → branch` on the commit row. (30 min)
 - [x] **6.2** Command `create_branch(repo, name, start, checkout)` → `git branch` or `git switch -c`. Check the name with `git check-ref-format --branch` first. (45 min)
-- [ ] **6.3** UI: "New branch" from the sidebar (start at HEAD) and from a commit's context menu (start at that commit). (45 min)
+- [x] **6.3** UI: "New branch" from the sidebar (start at HEAD) and from a commit's context menu (start at that commit). (45 min)
 - [ ] **6.4** Command `switch_branch(repo, name)` → `git switch <name>`; for a remote branch `git switch --track <remote>/<name>`. Double-click a branch to switch. (45 min)
 - [ ] **6.5** Local changes that block the switch: show git's message as is. No auto-stash. (15 min)
 
@@ -102,6 +102,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.10** Stage/Unstage work on one file at a time: allow selecting several files (Shift/Ctrl+click), or the whole Working Tree. (1 h)
 - [ ] **9.11** Every refresh (also on window focus) reloads the selected file's diff and scrolls Changes back to the top. (20 min)
 - [ ] **9.12** Hook output (e.g. `pre-commit`) is shown only when the commit fails; on success git's stderr is dropped. (20 min)
+- [ ] **9.13** The commit right-click menu needs a mouse: open it with the Menu key / Shift+F10 too, and move in it with the arrow keys. (30 min)
 
 ## Suggested order
 

@@ -46,5 +46,17 @@
         <pre id="diff"></pre>
       </section>
     </main>
+    <div id="menu" role="menu" hidden></div>
+    <dialog id="branch-dialog" aria-labelledby="branch-title">
+      <form method="dialog">
+        <label id="branch-title" for="branch-name">New branch at <span id="branch-start"></span></label>
+        <input id="branch-name" required spellcheck="false" autocomplete="off" />
+        <div class="actions">
+          <button value="create">Create</button>
+          <button value="switch">Create &amp; Switch</button>
+          <button type="button" id="branch-cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>
