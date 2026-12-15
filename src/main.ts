@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { layout, parentLanes, type GraphRow } from "./graph.ts";
 import { describe, type FileStatus } from "./status.ts";
+import { parseDiff } from "./diff.ts";
 
 type Commit = { sha: string; parents: string[]; author: string; time: number; subject: string; refs: string[] };
 type Branch = { name: string; kind: "heads" | "remotes" | "tags"; sha: string };
@@ -156,17 +157,19 @@ function renderFiles(list: FileStatus[]) {
 async function selectFile(tr: HTMLElement, f: FileStatus) {
   for (const row of document.querySelectorAll("#files tr.selected")) row.classList.remove("selected");
   tr.classList.add("selected");
+  const { state, staged } = describe(f);
+  const title = `Changes of ${f.path} (${state}) — ${staged === "Yes" ? "HEAD vs. Index" : "Index vs. Working Tree"}`;
   try {
-    renderDiff(await invoke<string>("file_diff", { repo, path: f.path, oldPath: f.old_path, staged: describe(f).staged === "Yes", untracked: f.index === "?" }));
+    renderDiff(await invoke<string>("file_diff", { repo, path: f.path, oldPath: f.old_path, staged: staged === "Yes", untracked: f.index === "?" }), title);
   } catch (e) {
-    $("#diff").textContent = String(e);
+    renderDiff(String(e), title);
   }
 }
 
 async function selectCommit(sha: string, scroll = false) {
   selected = sha;
   markSelected(sha, scroll);
-  $("#diff").textContent = "";
+  renderDiff("");
   if (sha === WORKTREE) {
     renderFiles(files);
     return;
@@ -175,21 +178,22 @@ async function selectCommit(sha: string, scroll = false) {
   try {
     renderDiff(await invoke<string>("show", { repo, sha }));
   } catch (e) {
-    $("#diff").textContent = String(e);
+    renderDiff(String(e));
   }
 }
 
-function renderDiff(text: string) {
+/** Shows a patch in the Changes pane with old/new line numbers, under `title`. */
+function renderDiff(text: string, title = "") {
+  $("#changes-title").textContent = title;
   const pre = $("#diff");
   pre.replaceChildren(
-    ...text.split("\n").map((l) => {
-      const cls = l.startsWith("+++") || l.startsWith("---") || l.startsWith("diff ")
-        ? "file"
-        : l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "";
-      return el("span", cls, l + "\n");
+    ...parseDiff(text).map((l) => {
+      const line = el("span", l.cls);
+      line.append(el("span", "ln", l.old?.toString() ?? ""), el("span", "ln", l.new?.toString() ?? ""), l.text + "\n");
+      return line;
     }),
   );
-  pre.scrollTop = 0;
+  $("#changes").scrollTop = 0;
 }
 
 /** Reloads branches, log and working tree status of the open repo, keeping the selected commit if it still exists. */
@@ -212,7 +216,7 @@ async function refresh() {
       renderFiles(files);
     } else if (commits.some((c) => c.sha === selected)) markSelected(selected);
     else if (commits.length) selectCommit(commits[0].sha);
-    else $("#diff").textContent = "";
+    else renderDiff("");
   } catch (e) {
     setStatus(String(e));
   }
@@ -227,7 +231,7 @@ async function openRepo(path: string) {
     return;
   }
   selected = "";
-  $("#diff").textContent = "";
+  renderDiff("");
   $<HTMLInputElement>("#repo-path").value = repo;
   try { localStorage.setItem("lastRepo", repo); } catch {}
   await refresh();

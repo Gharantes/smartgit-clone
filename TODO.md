@@ -53,7 +53,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 
 - [x] **4.1** New command `file_diff(repo, path, staged)`: `git diff -- <path>` (index vs working tree) or `git diff --cached -- <path>` (HEAD vs index). Path always after `--`. (45 min)
 - [x] **4.2** Untracked files: `git diff --no-index /dev/null <path>` exits 1 when files differ, so `git()` must treat that as success here. (45 min)
-- [ ] **4.3** "Changes of `<file>` (`<state>`) — Index vs. Working Tree" header, reuse `renderDiff`, line numbers in a gutter. Binary files show a one-line note. (1.5 h)
+- [x] **4.3** "Changes of `<file>` (`<state>`) — Index vs. Working Tree" header, reuse `renderDiff`, line numbers in a gutter. Binary files show a one-line note. (1.5 h)
 - [ ] **4.4** Side by Side view (only if D3 says so). (4 h)
 
 ### 5. Commit (~3 h)
@@ -98,6 +98,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.6** D5 has no task yet: selecting a commit should list its files in the Files pane (`git diff-tree --name-status`), with the diff per file. Today the Files pane is empty for commits and Changes shows the full `git show`. (1.5 h)
 - [ ] **9.7** A partly staged file shows only its unstaged diff (Index vs. Working Tree); its staged part is not visible. Decide how SmartGit shows it (rea, task 8) and match. (30 min)
 - [ ] **9.8** Files pane: arrow keys do not move between files yet, like they do in the commit list. (15 min)
+- [ ] **9.9** A conflicted file's diff is git's combined format (`@@@`, two-column `++`/`--` prefixes): it shows without colors or line numbers. (30 min)
 
 ## Suggested order
 

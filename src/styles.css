@@ -74,7 +74,7 @@ body {
 #branches { grid-area: branches; border-right: 1px solid var(--border); }
 .commits-pane { grid-area: graph; }
 #files { grid-area: files; border-left: 1px solid var(--border); }
-#diff { grid-area: diff; }
+#changes { grid-area: diff; border-top: 1px solid var(--border); }
 
 .pane { overflow: auto; min-height: 0; }
 
@@ -154,11 +154,31 @@ body {
 
 .badge.tag { background: var(--tag); }
 
+#changes-title {
+  position: sticky;
+  top: 0;
+  padding: 4px 8px;
+  background: var(--bg-alt);
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+
+#changes-title:empty { display: none; }
+
 #diff {
   margin: 0;
   padding: 8px;
-  border-top: 1px solid var(--border);
   font: 12px/1.45 ui-monospace, monospace;
+}
+
+#diff .ln {
+  display: inline-block;
+  width: 4ch;
+  margin-right: 1ch;
+  text-align: right;
+  color: var(--muted);
+  font-weight: 400;
+  user-select: none;
 }
 
 #diff .add { color: var(--add); }
