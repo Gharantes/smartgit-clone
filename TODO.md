@@ -92,7 +92,7 @@ Gaps noticed while doing the tasks above.
 
 - [x] **9.1** Panes have fixed sizes: add draggable splitters between them, like SmartGit. (1 h)
 - [x] **9.2** Every refresh reloads and redraws up to 5,000 commits: check the speed on a large repo, and skip the redraw when the log did not change if it is slow. (30 min)
-- [ ] **9.3** A long git command (pull, push) holds one Tauri background thread until it ends: move it to `spawn_blocking` if several at once become a problem. (30 min)
+- [x] **9.3** A long git command (pull, push) holds one Tauri background thread until it ends: move it to `spawn_blocking` if several at once become a problem. (30 min)
 - [ ] **9.4** The README only lists `pnpm test`: add `cargo test` (run in `src-tauri/`) for the Rust tests. (5 min)
 - [ ] **9.5** The Working Tree row has only a dot: draw the line from it down to the HEAD commit, like SmartGit. (1 h)
 - [ ] **9.6** D5 has no task yet: selecting a commit should list its files in the Files pane (`git diff-tree --name-status`), with the diff per file. Today the Files pane is empty for commits and Changes shows the full `git show`. (1.5 h)

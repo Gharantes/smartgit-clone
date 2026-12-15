@@ -250,7 +250,6 @@ fn head_branch(repo: String) -> Result<String, String> {
 
 /// Pulls like SmartGit: fetch all remotes, then merge or rebase as git config says
 /// (`pull.rebase`), stashing local changes around it. Returns git's output.
-#[tauri::command(async)]
 fn pull(repo: String) -> Result<String, String> {
     git(&repo, &["pull", "--all", "--autostash"], None)
 }
@@ -263,7 +262,6 @@ fn remotes(repo: String) -> Result<Vec<String>, String> {
 
 /// Pushes the current branch to its upstream; with `remote`, pushes it there under the same
 /// name and makes that its upstream.
-#[tauri::command(async)]
 fn push(repo: String, remote: Option<String>) -> Result<(), String> {
     match remote {
         Some(remote) => git(&repo, &["push", "-u", "--end-of-options", &remote, "HEAD"], None),
@@ -273,6 +271,22 @@ fn push(repo: String, remote: Option<String>) -> Result<(), String> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Runs `f` on the blocking thread pool, so a git command waiting on the network or a
+/// password prompt does not hold one of the async worker threads.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command(rename = "pull")]
+async fn pull_command(repo: String) -> Result<String, String> {
+    blocking(move || pull(repo)).await
+}
+
+#[tauri::command(rename = "push")]
+async fn push_command(repo: String, remote: Option<String>) -> Result<(), String> {
+    blocking(move || push(repo, remote)).await
+}
+
 /// Answer to a password prompt shown by the `askpass` event; None if cancelled.
 #[tauri::command]
 fn askpass_answer(id: u64, answer: Option<String>) {
@@ -300,7 +314,7 @@ pub fn run() {
             })?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch, pull, push, remotes, askpass_answer])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch, pull_command, push_command, remotes, askpass_answer])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
