@@ -96,7 +96,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.4** The README only lists `pnpm test`: add `cargo test` (run in `src-tauri/`) for the Rust tests. (5 min)
 - [x] **9.5** The Working Tree row has only a dot: draw the line from it down to the HEAD commit, like SmartGit. (1 h)
 - [x] **9.6** D5 has no task yet: selecting a commit should list its files in the Files pane (`git diff-tree --name-status`), with the diff per file. Today the Files pane is empty for commits and Changes shows the full `git show`. (1.5 h)
-- [ ] **9.7** A partly staged file shows only its unstaged diff (Index vs. Working Tree); its staged part is not visible. Decide how SmartGit shows it (rea, task 8) and match. (30 min)
+- [x] **9.7** A partly staged file shows only its unstaged diff (Index vs. Working Tree); its staged part is not visible. Decide how SmartGit shows it (rea, task 8) and match. (30 min)
 - [ ] **9.8** Files pane: arrow keys do not move between files yet, like they do in the commit list. (15 min)
 - [ ] **9.9** A conflicted file's diff is git's combined format (`@@@`, two-column `++`/`--` prefixes): it shows without colors or line numbers. (30 min)
 - [ ] **9.10** Stage/Unstage work on one file at a time: allow selecting several files (Shift/Ctrl+click), or the whole Working Tree. (1 h)

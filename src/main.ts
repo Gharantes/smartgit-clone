@@ -362,8 +362,11 @@ async function selectFile(tr: HTMLElement, f: FileStatus) {
   let request: Promise<string>;
   if (sha === WORKTREE) {
     selectFileButtons(f);
-    title += ` — ${staged === "Yes" ? "HEAD vs. Index" : "Index vs. Working Tree"}`;
-    request = invoke<string>("file_diff", { repo, path: f.path, oldPath: f.old_path, staged: staged === "Yes", untracked: f.index === "?" });
+    // Automatic: staged changes if all are staged, else unstaged ones.
+    const compare = $<HTMLSelectElement>("#compare").value;
+    const cached = compare === "auto" ? staged === "Yes" : compare === "head-index";
+    title += ` — ${cached ? "HEAD vs. Index" : "Index vs. Working Tree"}`;
+    request = invoke<string>("file_diff", { repo, path: f.path, oldPath: f.old_path, staged: cached, untracked: f.index === "?" });
   } else {
     selectedFile = f;
     request = invoke<string>("commit_diff", { repo, sha, path: f.path, oldPath: f.old_path });
@@ -374,7 +377,7 @@ async function selectFile(tr: HTMLElement, f: FileStatus) {
   } catch (e) {
     text = String(e);
   }
-  if (selected === sha && selectedFile === f) renderDiff(text, title);
+  if (selected === sha && selectedFile === f) renderDiff(text, title, sha === WORKTREE);
 }
 
 /** Selects a commit row: its files go to the Files pane and its details to Changes until a file is picked. */
@@ -402,17 +405,19 @@ async function selectCommit(sha: string, scroll = false) {
 }
 
 /** Patch and title on screen, kept to redraw when the view mode changes. */
-let shownDiff = { text: "", title: "" };
+let shownDiff = { text: "", title: "", compare: false };
 
 /** Side by Side unless the user switched to the one-column view. */
 function splitView(): boolean {
   try { return localStorage.getItem("diffMode") !== "unified"; } catch { return true; }
 }
 
-/** Shows a patch in the Changes pane with line numbers, under `title`: Side by Side or one column. */
-function renderDiff(text: string, title = "") {
-  shownDiff = { text, title };
+/** Shows a patch in the Changes pane with line numbers, under `title`: Side by Side or one column.
+ * `compare` shows the HEAD/Index/Working Tree choice, for working tree files. */
+function renderDiff(text: string, title = "", compare = false) {
+  shownDiff = { text, title, compare };
   $("#changes-title").textContent = title;
+  $("#compare").hidden = !compare;
   $("#diff-mode").setAttribute("aria-pressed", String(splitView()));
   const lines = parseDiff(text);
   // Text without hunks, like commit details, has no two sides.
@@ -647,7 +652,11 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   $("#diff-mode").addEventListener("click", () => {
     try { localStorage.setItem("diffMode", splitView() ? "unified" : "split"); } catch {}
-    renderDiff(shownDiff.text, shownDiff.title);
+    renderDiff(shownDiff.text, shownDiff.title, shownDiff.compare);
+  });
+  $("#compare").addEventListener("change", () => {
+    const tr = document.querySelector<HTMLElement>("#files tr.selected");
+    if (tr && selectedFile) selectFile(tr, selectedFile);
   });
   $("#pull").addEventListener("click", pullCurrent);
   $("#push").addEventListener("click", pushCurrent);

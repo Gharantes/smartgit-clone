@@ -121,6 +121,13 @@ What this means for 7.4: the same shape works here. The Tauri app listens on a l
 helper relays the prompt to the app and prints the answer. The helper can be the app binary itself,
 started in a "relay only" mode by an environment variable, so nothing extra has to ship.
 
+## Partly staged files
+
+From the UI strings: the Changes preview has a compare menu with **Automatic**, **HEAD vs. Index**
+and **Index vs. Working Tree**, so a file with staged and unstaged changes shows one half at a
+time. A separate "Show Changes" dialog asks which states to compare, and the Index Editor window
+shows HEAD, Index and Working Tree together. Which half Automatic picks was not checked.
+
 ## Open questions
 
 - Confirm whether SmartGit reads objects and packfiles in Java or only the index and refs.
