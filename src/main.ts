@@ -410,11 +410,32 @@ function updateCommitButton() {
   $<HTMLButtonElement>("#commit").disabled = !staged || !$<HTMLTextAreaElement>("#commit-message").value.trim();
 }
 
+/** Unfinished commit messages by repo path, kept between launches. */
+function loadDraft(path: string): string {
+  try {
+    return JSON.parse(localStorage.getItem("drafts") ?? "{}")[path] ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function saveDraft(path: string, text: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem("drafts") ?? "{}");
+    if (text) all[path] = text;
+    else delete all[path];
+    localStorage.setItem("drafts", JSON.stringify(all));
+  } catch {}
+}
+
 async function commitStaged() {
   const box = $<HTMLTextAreaElement>("#commit-message");
+  const at = repo;
   $<HTMLButtonElement>("#commit").disabled = true;
   try {
-    const [summary, output] = await invoke<[string, string]>("commit", { repo, message: box.value });
+    const [summary, output] = await invoke<[string, string]>("commit", { repo: at, message: box.value });
+    saveDraft(at, "");
+    if (repo !== at) return;
     box.value = "";
     const head = (await refresh())?.find(isHead);
     if (head) selectCommit(head.sha, true);
@@ -642,6 +663,7 @@ async function openRepo(path: string) {
   }
   selected = "";
   renderDiff("");
+  $<HTMLTextAreaElement>("#commit-message").value = loadDraft(repo);
   $<HTMLInputElement>("#repo-path").value = repo;
   updateRemoteButtons();
   try { localStorage.setItem("lastRepo", repo); } catch {}
@@ -765,7 +787,10 @@ window.addEventListener("DOMContentLoaded", () => {
       next.click();
     }
   });
-  $("#commit-message").addEventListener("input", updateCommitButton);
+  $("#commit-message").addEventListener("input", (e) => {
+    if (repo) saveDraft(repo, (e.target as HTMLTextAreaElement).value);
+    updateCommitButton();
+  });
   $("#commit-form").addEventListener("submit", (e) => {
     e.preventDefault();
     commitStaged();
