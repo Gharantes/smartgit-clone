@@ -119,10 +119,12 @@ function renderCommits(commits: Commit[], files: FileStatus[]) {
   );
 }
 
+const isHead = (c: Commit) => c.refs.some((r) => r === "HEAD" || r.startsWith("HEAD -> "));
+
 /** "Working Tree (N changed)" row above the commits; none when the tree is clean. */
 function worktreeRow(commits: Commit[], rows: GraphRow[], files: FileStatus[], width: number): HTMLElement[] {
   if (!files.length) return [];
-  const head = commits.findIndex((c) => c.refs.some((r) => r === "HEAD" || r.startsWith("HEAD -> ")));
+  const head = commits.findIndex(isHead);
   const tr = el("tr", "worktree");
   tr.dataset.sha = WORKTREE;
   tr.tabIndex = 0;
@@ -171,7 +173,8 @@ async function commitStaged() {
   try {
     const summary = await invoke<string>("commit", { repo, message: box.value });
     box.value = "";
-    await refresh();
+    const head = (await refresh())?.find(isHead);
+    if (head) selectCommit(head.sha, true);
     setStatus(summary.split("\n")[0]);
   } catch (e) {
     setStatus(String(e));
@@ -242,8 +245,9 @@ function renderDiff(text: string, title = "") {
   $("#changes").scrollTop = 0;
 }
 
-/** Reloads branches, log and working tree status of the open repo, keeping the selected commit if it still exists. */
-async function refresh() {
+/** Reloads branches, log and working tree status of the open repo, keeping the selected commit if it still exists.
+ * Returns the commits, or nothing if the reload failed or another repo was opened. */
+async function refresh(): Promise<Commit[] | undefined> {
   if (!repo) return;
   const current = repo;
   try {
@@ -264,6 +268,7 @@ async function refresh() {
     } else if (commits.some((c) => c.sha === selected)) markSelected(selected);
     else if (commits.length) selectCommit(commits[0].sha);
     else renderDiff("");
+    return commits;
   } catch (e) {
     setStatus(String(e));
   }

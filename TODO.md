@@ -61,7 +61,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 - [x] **5.1** Commands `stage(repo, paths)` → `git add -- <paths>` and `unstage(repo, paths)` → `git restore --staged -- <paths>`. Shape depends on D2. (45 min)
 - [x] **5.2** Command `commit(repo, message)` → `git commit -F -`, message on stdin. Show hook output and errors in the status bar. (45 min)
 - [x] **5.3** Commit box under the Files pane: message field, Commit button disabled when nothing is staged or the message is empty. (1 h)
-- [ ] **5.4** After commit: refresh, select the new commit. (30 min)
+- [x] **5.4** After commit: refresh, select the new commit. (30 min)
 
 ### 6. Branches (~3 h)
 
