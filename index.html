@@ -27,13 +27,19 @@
           <tbody></tbody>
         </table>
       </section>
-      <section id="files" class="pane side" aria-label="Files">
-        <table>
-          <thead>
-            <tr><th>Name</th><th>State</th><th>Staged</th></tr>
-          </thead>
-          <tbody></tbody>
-        </table>
+      <section id="files" class="side" aria-label="Files">
+        <div class="pane">
+          <table>
+            <thead>
+              <tr><th>Name</th><th>State</th><th>Staged</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <form id="commit-form">
+          <textarea id="commit-message" rows="4" placeholder="Commit message" aria-label="Commit message" spellcheck="false"></textarea>
+          <button type="submit" id="commit" disabled>Commit</button>
+        </form>
       </section>
       <section id="changes" class="pane" aria-label="Changes">
         <div id="changes-title"></div>

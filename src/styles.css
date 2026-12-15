@@ -73,7 +73,26 @@ body {
 #repos { grid-area: repos; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 #branches { grid-area: branches; border-right: 1px solid var(--border); }
 .commits-pane { grid-area: graph; }
-#files { grid-area: files; border-left: 1px solid var(--border); }
+#files {
+  grid-area: files;
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#files .pane { flex: 1; }
+
+#commit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+
+#commit-message { resize: vertical; font: inherit; padding: 4px 6px; }
+#commit { align-self: flex-end; }
 #changes { grid-area: diff; border-top: 1px solid var(--border); }
 
 .pane { overflow: auto; min-height: 0; }

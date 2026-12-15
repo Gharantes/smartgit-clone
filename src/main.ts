@@ -159,6 +159,26 @@ function renderFiles(list: FileStatus[]) {
   );
 }
 
+/** Commit is enabled when something is staged and there is a message. */
+function updateCommitButton() {
+  const staged = files.some((f) => describe(f).staged !== "No");
+  $<HTMLButtonElement>("#commit").disabled = !staged || !$<HTMLTextAreaElement>("#commit-message").value.trim();
+}
+
+async function commitStaged() {
+  const box = $<HTMLTextAreaElement>("#commit-message");
+  $<HTMLButtonElement>("#commit").disabled = true;
+  try {
+    const summary = await invoke<string>("commit", { repo, message: box.value });
+    box.value = "";
+    await refresh();
+    setStatus(summary.split("\n")[0]);
+  } catch (e) {
+    setStatus(String(e));
+  }
+  updateCommitButton();
+}
+
 /** Remembers the selected file and enables Stage/Unstage for what it has to stage or unstage. */
 function selectFileButtons(f: FileStatus | null) {
   selectedFile = f;
@@ -234,6 +254,7 @@ async function refresh() {
     ]);
     if (current !== repo) return; // another repo was opened meanwhile
     files = status;
+    updateCommitButton();
     renderBranches(branches);
     renderCommits(commits, files);
     setStatus(`${commits.length} commits`);
@@ -277,6 +298,11 @@ window.addEventListener("DOMContentLoaded", () => {
       next.focus();
       selectCommit(next.dataset.sha);
     }
+  });
+  $("#commit-message").addEventListener("input", updateCommitButton);
+  $("#commit-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    commitStaged();
   });
   $("#stage").addEventListener("click", () => stageSelected("stage"));
   $("#unstage").addEventListener("click", () => stageSelected("unstage"));
