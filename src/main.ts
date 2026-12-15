@@ -92,6 +92,7 @@ function renderBranches(branches: Branch[]) {
       const btn = el("button", b.current ? "ref current" : "ref", b.current ? `▶ ${b.name}` : b.name);
       if (b.current) btn.setAttribute("aria-current", "true");
       btn.addEventListener("click", () => selectCommit(b.sha, true));
+      if (kind !== "tags" && !b.current) btn.addEventListener("dblclick", () => switchBranch(b));
       const li = el("li");
       li.append(btn);
       ul.append(li);
@@ -115,6 +116,16 @@ async function createBranch(name: string, start: string, checkout: boolean) {
     await invoke("create_branch", { repo, name, start, checkout });
     await refresh();
     setStatus(checkout ? `Switched to new branch ${name}` : `Created branch ${name}`);
+  } catch (e) {
+    setStatus(String(e));
+  }
+}
+
+async function switchBranch(b: Branch) {
+  try {
+    await invoke("switch_branch", { repo, name: b.name, remote: b.kind === "remotes" });
+    await refresh();
+    setStatus(`Switched to ${b.name}`);
   } catch (e) {
     setStatus(String(e));
   }

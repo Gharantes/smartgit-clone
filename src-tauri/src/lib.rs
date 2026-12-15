@@ -213,18 +213,29 @@ fn create_branch(repo: String, name: String, start: String, checkout: bool) -> R
     git(&repo, args, None).map(drop)
 }
 
+/// Switches to local branch `name`, or for a remote branch (`origin/x`) creates local `x` tracking it.
+#[tauri::command(async)]
+fn switch_branch(repo: String, name: String, remote: bool) -> Result<(), String> {
+    let args: &[&str] = if remote {
+        &["switch", "--track", "--end-of-options", &name]
+    } else {
+        &["switch", "--end-of-options", &name]
+    };
+    git(&repo, args, None).map(drop)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{branches, commit, create_branch, file_diff, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{branches, commit, create_branch, file_diff, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -377,6 +388,30 @@ mod tests {
         assert_eq!(names, want);
         assert!(!bad_name.unwrap_err().is_empty());
         assert!(option_like.is_err());
+    }
+
+    #[test]
+    fn switch_to_local_and_remote_branches() {
+        let (dir, repo) = temp_repo("switch");
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        stage(repo.clone(), vec!["a.txt".into()]).unwrap();
+        commit(repo.clone(), "base".into()).unwrap();
+        create_branch(repo.clone(), "feat".into(), "HEAD".into(), false).unwrap();
+        git(&repo, &["remote", "add", "origin", "/nonexistent"], None).unwrap();
+        git(&repo, &["update-ref", "refs/remotes/origin/team/rb", "HEAD"], None).unwrap();
+
+        switch_branch(repo.clone(), "feat".into(), false).unwrap();
+        let on_feat = git(&repo, &["branch", "--show-current"], None).unwrap();
+        switch_branch(repo.clone(), "origin/team/rb".into(), true).unwrap();
+        let on_rb = git(&repo, &["branch", "--show-current"], None).unwrap();
+        let upstream = git(&repo, &["rev-parse", "--abbrev-ref", "team/rb@{upstream}"], None).unwrap();
+        let missing = switch_branch(repo.clone(), "nope".into(), false);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(on_feat.trim(), "feat");
+        assert_eq!(on_rb.trim(), "team/rb");
+        assert_eq!(upstream.trim(), "origin/team/rb");
+        assert!(!missing.unwrap_err().is_empty());
     }
 
     #[test]
