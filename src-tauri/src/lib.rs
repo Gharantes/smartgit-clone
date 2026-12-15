@@ -1,6 +1,9 @@
+mod askpass;
+
 use serde::Serialize;
 use std::io::Write;
 use std::process::{Command, Stdio};
+use tauri::Emitter;
 
 // shortcut: log is capped at this many commits, add paging when big repos feel incomplete.
 const LOG_LIMIT: &str = "5000";
@@ -51,6 +54,7 @@ fn git_exit_ok(repo: &str, args: &[&str], input: Option<&str>, ok: &[i32]) -> Re
         .args(args)
         // Fail instead of waiting for a username/password nobody can type.
         .env("GIT_TERMINAL_PROMPT", "0")
+        .envs(askpass::env().iter().map(|(k, v)| (k, v)))
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -269,11 +273,34 @@ fn push(repo: String, remote: Option<String>) -> Result<(), String> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Answer to a password prompt shown by the `askpass` event; None if cancelled.
+#[tauri::command]
+fn askpass_answer(id: u64, answer: Option<String>) {
+    askpass::answer(id, answer);
+}
+
 pub fn run() {
+    // Started by git or ssh as the askpass helper: relay the prompt and exit.
+    if let (Ok(value), Some(prompt)) = (std::env::var(askpass::VAR), std::env::args().nth(1)) {
+        std::process::exit(match askpass::relay(&value, &prompt) {
+            Ok(answer) => {
+                println!("{answer}");
+                0
+            }
+            Err(()) => 1,
+        });
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch, pull, push, remotes])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            askpass::listen(move |id, prompt| {
+                let _ = handle.emit("askpass", serde_json::json!({ "id": id, "prompt": prompt }));
+            })?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch, pull, push, remotes, askpass_answer])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

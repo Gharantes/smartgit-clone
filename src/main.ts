@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { layout, parentLanes, type GraphRow } from "./graph.ts";
 import { describe, type FileStatus } from "./status.ts";
@@ -206,6 +207,21 @@ function askRemote(branch: string, list: string[]): Promise<string | undefined> 
   return new Promise((resolve) =>
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "push" ? select.value : undefined), { once: true }),
   );
+}
+
+/** Password and other prompts from git or ssh, oldest first; the first one is on screen. */
+const prompts: { id: number; prompt: string }[] = [];
+
+/** Shows the next prompt unless one is already open; passwords and passphrases are masked. */
+function nextPrompt() {
+  const dialog = $<HTMLDialogElement>("#askpass-dialog");
+  if (dialog.open || !prompts.length) return;
+  const input = $<HTMLInputElement>("#askpass-input");
+  $("#askpass-prompt").textContent = prompts[0].prompt;
+  input.type = /password|passphrase/i.test(prompts[0].prompt) ? "password" : "text";
+  input.value = "";
+  dialog.returnValue = "";
+  dialog.showModal();
 }
 
 /** Shows a right-click menu at (x, y); it closes on the next click or Escape. */
@@ -510,6 +526,17 @@ window.addEventListener("DOMContentLoaded", () => {
   $("#browse").addEventListener("click", async () => {
     const path = await open({ directory: true, title: "Open repository" });
     if (path) openRepo(path);
+  });
+  const askpass = $<HTMLDialogElement>("#askpass-dialog");
+  askpass.addEventListener("close", () => {
+    const { id } = prompts.shift()!;
+    const answer = askpass.returnValue === "ok" ? $<HTMLInputElement>("#askpass-input").value : null;
+    invoke("askpass_answer", { id, answer });
+    nextPrompt();
+  });
+  listen<{ id: number; prompt: string }>("askpass", (e) => {
+    prompts.push(e.payload);
+    nextPrompt();
   });
   $("#pull").addEventListener("click", pullCurrent);
   $("#push").addEventListener("click", pushCurrent);
