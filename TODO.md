@@ -86,6 +86,14 @@ not for its logic.
 - [ ] **8.1** Search `/opt/smartgit/lib/smartgit.jar` strings for the git arguments SmartGit uses for commit, switch, pull and push, so our commands match its behavior. Not checked yet: which rea tool reads a JAR. (45 min)
 - [ ] **8.2** Read `askpass.sh` to see how SmartGit hands the password prompt back to its UI (input for 7.4). (15 min)
 
+### 9. Follow-ups
+
+Gaps noticed while doing the tasks above.
+
+- [ ] **9.1** Panes have fixed sizes: add draggable splitters between them, like SmartGit. (1 h)
+- [ ] **9.2** Every refresh reloads and redraws up to 5,000 commits: check the speed on a large repo, and skip the redraw when the log did not change if it is slow. (30 min)
+- [ ] **9.3** A long git command (pull, push) holds one Tauri background thread until it ends: move it to `spawn_blocking` if several at once become a problem. (30 min)
+
 ## Suggested order
 
 1 → 3 → 4 → 5 → 6 → 2 → 8 → 7. Each step ends with something usable: after 5 you can commit from
