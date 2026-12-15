@@ -57,3 +57,38 @@ export function sideBySide(lines: DiffLine[]): SideRow[] {
   flush();
   return rows;
 }
+
+/** A run of text in a changed line; `changed` when the paired line does not have it. */
+export type Segment = { text: string; changed: boolean };
+
+const WORD = /[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]/gu;
+
+/** Splits a removed line `a` and its added line `b` into words, spaces and punctuation, and marks
+ * the ones the other line lacks (longest common subsequence). Null when the lines are too long. */
+export function wordDiff(a: string, b: string): [Segment[], Segment[]] | null {
+  const x = a.match(WORD) ?? [];
+  const y = b.match(WORD) ?? [];
+  // shortcut: very long lines get no word highlight, raise the cap if real diffs miss it.
+  if (x.length * y.length > 250_000) return null;
+  const common = Array.from({ length: x.length + 1 }, () => new Uint32Array(y.length + 1));
+  for (let i = x.length - 1; i >= 0; i--)
+    for (let j = y.length - 1; j >= 0; j--)
+      common[i][j] = x[i] === y[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+  const left: Segment[] = [];
+  const right: Segment[] = [];
+  const add = (to: Segment[], text: string, changed: boolean) => {
+    const last = to[to.length - 1];
+    if (last?.changed === changed) last.text += text;
+    else to.push({ text, changed });
+  };
+  let i = 0;
+  let j = 0;
+  while (i < x.length || j < y.length) {
+    if (i < x.length && j < y.length && x[i] === y[j]) {
+      add(left, x[i++], false);
+      add(right, y[j++], false);
+    } else if (j === y.length || (i < x.length && common[i + 1][j] >= common[i][j + 1])) add(left, x[i++], true);
+    else add(right, y[j++], true);
+  }
+  return [left, right];
+}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDiff, sideBySide } from "./diff.ts";
+import { parseDiff, sideBySide, wordDiff } from "./diff.ts";
 
 test("numbers hunk lines on both sides and keeps headers unnumbered", () => {
   const patch = [
@@ -69,4 +69,26 @@ test("combined conflict diff gets colors, first-parent and result line numbers",
       ["", 4, 7],
     ],
   );
+});
+
+test("wordDiff marks the words each line lacks", () => {
+  assert.deepEqual(wordDiff("const timeout = 30;", "const delay = 45;"), [
+    [
+      { text: "const ", changed: false },
+      { text: "timeout", changed: true },
+      { text: " = ", changed: false },
+      { text: "30", changed: true },
+      { text: ";", changed: false },
+    ],
+    [
+      { text: "const ", changed: false },
+      { text: "delay", changed: true },
+      { text: " = ", changed: false },
+      { text: "45", changed: true },
+      { text: ";", changed: false },
+    ],
+  ]);
+  assert.deepEqual(wordDiff("a b", "a b c"), [[{ text: "a b", changed: false }], [{ text: "a b", changed: false }, { text: " c", changed: true }]]);
+  assert.deepEqual(wordDiff("", "não"), [[], [{ text: "não", changed: true }]]);
+  assert.equal(wordDiff("w ".repeat(400), "w ".repeat(400)), null);
 });

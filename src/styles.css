@@ -270,6 +270,8 @@ dialog .indent, #co-name { margin-left: 24px; }
 
 #diff .add { color: var(--add); }
 #diff .del { color: var(--del); }
+#diff .add .word { background: color-mix(in srgb, var(--add) 25%, transparent); }
+#diff .del .word { background: color-mix(in srgb, var(--del) 25%, transparent); }
 #diff .hunk { color: var(--accent); }
 #diff .file { font-weight: 700; }
 

@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { layout, parentLanes, type GraphCommit, type GraphRow } from "./graph.ts";
 import { describe, type FileStatus } from "./status.ts";
-import { parseDiff, sideBySide, type DiffLine } from "./diff.ts";
+import { parseDiff, sideBySide, wordDiff, type DiffLine, type Segment } from "./diff.ts";
 
 type Commit = { sha: string; parents: string[]; author: string; time: number; subject: string; refs: string[] };
 type Branch = {
@@ -689,9 +689,11 @@ function renderDiff(text: string, title = "", compare = false) {
   pre.classList.toggle("split", split);
   if (split) {
     const rows = sideBySide(lines);
+    // A removed line next to an added one: the words that differ, without the "-"/"+" prefix.
+    const words = rows.map((r) => (r.left?.cls === "del" && r.right?.cls === "add" ? wordDiff(r.left.text.slice(1), r.right.text.slice(1)) : null));
     const column = (side: "left" | "right") => {
       const col = el("div", "col");
-      col.append(...rows.map((r) => sideLine(r[side], side === "left" ? r[side]?.old : r[side]?.new)));
+      col.append(...rows.map((r, i) => sideLine(r[side], side === "left" ? r[side]?.old : r[side]?.new, words[i]?.[side === "left" ? 0 : 1])));
       return col;
     };
     const [left, right] = [column("left"), column("right")];
@@ -718,11 +720,14 @@ function renderDiff(text: string, title = "", compare = false) {
   if (!title || title !== old.title) $("#changes").scrollTop = 0;
 }
 
-/** One line of a Side by Side column, or a shaded gap where the other side has a line. */
-function sideLine(l: DiffLine | undefined, n: number | undefined) {
+/** One line of a Side by Side column, or a shaded gap where the other side has a line.
+ * With `segments`, the changed words are highlighted. */
+function sideLine(l: DiffLine | undefined, n: number | undefined, segments?: Segment[]) {
   if (!l) return el("span", "row gap");
   const row = el("span", `row ${l.cls}`);
-  row.append(el("span", "ln", n?.toString() ?? ""), l.text);
+  row.append(el("span", "ln", n?.toString() ?? ""));
+  if (segments) row.append(l.text[0], ...segments.map((s) => (s.changed ? el("span", "word", s.text) : s.text)));
+  else row.append(l.text);
   return row;
 }
 
