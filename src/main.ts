@@ -26,6 +26,11 @@ let selected = "";
 let files: FileStatus[] = [];
 /** File selected in the Files pane, if any. */
 let selectedFile: FileStatus | null = null;
+/** Files in the Files pane, in row order, and the paths selected there. */
+let listed: FileStatus[] = [];
+let pickedPaths = new Set<string>();
+/** Row a Shift+click range starts from. */
+let anchor = -1;
 /** `selected` value for the Working Tree row. */
 const WORKTREE = "worktree";
 let branchList: Branch[] = [];
@@ -291,24 +296,53 @@ function markSelected(sha: string, scroll = false) {
   if (scroll) tr?.scrollIntoView({ block: "center" });
 }
 
-/** Fills the Files pane; the selected file stays selected if it is still in `list`. */
+/** Fills the Files pane; selected files stay selected if they are still in `list`. */
 function renderFiles(list: FileStatus[]) {
-  const tbody = $("#files tbody");
-  const keep = list.find((f) => f.path === selectedFile?.path);
-  selectFileButtons(null);
-  tbody.replaceChildren(
-    ...list.map((f) => {
+  listed = list;
+  const keep = new Set(list.filter((f) => pickedPaths.has(f.path)).map((f) => f.path));
+  $("#files tbody").replaceChildren(
+    ...list.map((f, i) => {
       const { state, staged } = describe(f);
       const tr = el("tr");
       tr.tabIndex = 0;
-      tr.addEventListener("click", () => selectFile(tr, f));
+      tr.addEventListener("click", (e) => clickFile(i, e));
       const name = el("td", "name", f.path);
       name.title = f.old_path ? `${f.old_path} → ${f.path}` : f.path;
       tr.append(name, el("td", "state", state), el("td", "staged", selected === WORKTREE ? staged : ""));
-      if (f === keep) selectFile(tr, f);
       return tr;
     }),
   );
+  if (keep.size) return pickFiles(keep);
+  pickedPaths = new Set();
+  selectedFile = null;
+  anchor = -1;
+  updateStageButtons([]);
+}
+
+/** Click selects one file, Ctrl+click adds or removes one, Shift+click selects a range. */
+function clickFile(i: number, e: MouseEvent) {
+  const path = listed[i].path;
+  if (e.shiftKey && anchor >= 0) {
+    const [from, to] = [Math.min(anchor, i), Math.max(anchor, i)];
+    return pickFiles(new Set(listed.slice(from, to + 1).map((f) => f.path)));
+  }
+  anchor = i;
+  if (!(e.ctrlKey || e.metaKey)) return pickFiles(new Set([path]));
+  const next = new Set(pickedPaths);
+  if (!next.delete(path)) next.add(path);
+  pickFiles(next);
+}
+
+/** Marks the selected files; one shows its diff, several show none. */
+function pickFiles(paths: Set<string>) {
+  pickedPaths = paths;
+  const rows = [...document.querySelectorAll<HTMLElement>("#files tbody tr")];
+  rows.forEach((tr, i) => tr.classList.toggle("selected", paths.has(listed[i].path)));
+  const picked = listed.filter((f) => paths.has(f.path));
+  if (picked.length === 1) return void selectFile(rows[listed.indexOf(picked[0])], picked[0]);
+  selectedFile = null;
+  updateStageButtons(picked);
+  renderDiff("");
 }
 
 /** Commit is enabled when something is staged and there is a message. */
@@ -332,17 +366,24 @@ async function commitStaged() {
   updateCommitButton();
 }
 
-/** Remembers the selected file and enables Stage/Unstage for what it has to stage or unstage. */
-function selectFileButtons(f: FileStatus | null) {
-  selectedFile = f;
-  $<HTMLButtonElement>("#stage").disabled = !f || f.worktree === ".";
-  $<HTMLButtonElement>("#unstage").disabled = !f || f.index === "." || f.index === "?";
+const canStage = (f: FileStatus) => f.worktree !== ".";
+const canUnstage = (f: FileStatus) => f.index !== "." && f.index !== "?";
+
+/** Stage/Unstage are on when a selected working tree file has something to stage or unstage. */
+function updateStageButtons(picked: FileStatus[]) {
+  const worktree = selected === WORKTREE;
+  $<HTMLButtonElement>("#stage").disabled = !worktree || !picked.some(canStage);
+  $<HTMLButtonElement>("#unstage").disabled = !worktree || !picked.some(canUnstage);
 }
 
+/** Stages or unstages the selected files that have something to stage or unstage. */
 async function stageSelected(command: "stage" | "unstage") {
-  const f = selectedFile;
-  if (!f) return;
-  const paths = command === "unstage" && f.old_path ? [f.path, f.old_path] : [f.path];
+  const picked = listed.filter((f) => pickedPaths.has(f.path));
+  const paths =
+    command === "stage"
+      ? picked.filter(canStage).map((f) => f.path)
+      : picked.filter(canUnstage).flatMap((f) => (f.old_path ? [f.path, f.old_path] : [f.path]));
+  if (!paths.length) return;
   try {
     await invoke(command, { repo, paths });
     await refresh();
@@ -360,15 +401,15 @@ async function selectFile(tr: HTMLElement, f: FileStatus) {
   const { state, staged } = describe(f);
   let title = `Changes of ${f.path} (${state})`;
   let request: Promise<string>;
+  selectedFile = f;
+  updateStageButtons([f]);
   if (sha === WORKTREE) {
-    selectFileButtons(f);
     // Automatic: staged changes if all are staged, else unstaged ones.
     const compare = $<HTMLSelectElement>("#compare").value;
     const cached = compare === "auto" ? staged === "Yes" : compare === "head-index";
     title += ` — ${cached ? "HEAD vs. Index" : "Index vs. Working Tree"}`;
     request = invoke<string>("file_diff", { repo, path: f.path, oldPath: f.old_path, staged: cached, untracked: f.index === "?" });
   } else {
-    selectedFile = f;
     request = invoke<string>("commit_diff", { repo, sha, path: f.path, oldPath: f.old_path });
   }
   let text: string;
@@ -382,7 +423,10 @@ async function selectFile(tr: HTMLElement, f: FileStatus) {
 
 /** Selects a commit row: its files go to the Files pane and its details to Changes until a file is picked. */
 async function selectCommit(sha: string, scroll = false) {
-  if (sha !== selected) selectedFile = null;
+  if (sha !== selected) {
+    selectedFile = null;
+    pickedPaths = new Set();
+  }
   selected = sha;
   markSelected(sha, scroll);
   renderDiff("");
@@ -631,6 +675,10 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   });
   $("#files tbody").addEventListener("keydown", (e) => {
+    if (e.key === "a" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      return pickFiles(new Set(listed.map((f) => f.path)));
+    }
     const tr = (e.target as Element).closest("tr");
     const next = e.key === "ArrowDown" ? tr?.nextElementSibling : e.key === "ArrowUp" ? tr?.previousElementSibling : null;
     if (next instanceof HTMLElement) {

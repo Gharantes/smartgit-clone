@@ -99,7 +99,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.7** A partly staged file shows only its unstaged diff (Index vs. Working Tree); its staged part is not visible. Decide how SmartGit shows it (rea, task 8) and match. (30 min)
 - [x] **9.8** Files pane: arrow keys do not move between files yet, like they do in the commit list. (15 min)
 - [x] **9.9** A conflicted file's diff is git's combined format (`@@@`, two-column `++`/`--` prefixes): it shows without colors or line numbers. (30 min)
-- [ ] **9.10** Stage/Unstage work on one file at a time: allow selecting several files (Shift/Ctrl+click), or the whole Working Tree. (1 h)
+- [x] **9.10** Stage/Unstage work on one file at a time: allow selecting several files (Shift/Ctrl+click), or the whole Working Tree. (1 h)
 - [ ] **9.11** Every refresh (also on window focus) reloads the selected file's diff and scrolls Changes back to the top. (20 min)
 - [ ] **9.12** Hook output (e.g. `pre-commit`) is shown only when the commit fails; on success git's stderr is dropped. (20 min)
 - [ ] **9.13** The commit right-click menu needs a mouse: open it with the Menu key / Shift+F10 too, and move in it with the arrow keys. (30 min)
@@ -115,6 +115,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.23** Side by Side: the left and right halves scroll sideways separately; scrolling one does not move the other. (30 min)
 - [ ] **9.24** Side by Side: a changed line is colored as a whole; the changed words inside it are not highlighted. (2 h)
 - [ ] **9.25** Pane sizes are kept between launches but not refitted when the window gets smaller: a pane can end up cut off until a splitter is dragged. (30 min)
+- [ ] **9.26** Files pane: Shift+Arrow does not extend the selection; only Shift+click and Ctrl+A select several files from the keyboard side. (15 min)
 
 ## Suggested order
 

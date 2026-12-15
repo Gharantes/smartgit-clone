@@ -263,3 +263,5 @@ dialog .actions { display: flex; gap: 8px; justify-content: flex-end; }
 #diff .del { color: var(--del); }
 #diff .hunk { color: var(--accent); }
 #diff .file { font-weight: 700; }
+
+#files tbody { user-select: none; }
