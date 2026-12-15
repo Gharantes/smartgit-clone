@@ -111,7 +111,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.19** After a pull that stops on conflicts the repo is mid-rebase (or mid-merge), and the app does not say so: show that state, with Abort and Continue. (1.5 h)
 - [x] **9.20** An SSH key with a passphrase and no agent: when the app is started from a terminal, ssh asks for the passphrase on that terminal and the pull waits. Same fix as 7.4. (with 7.4)
 - [x] **9.21** A long pull or push only shows "Pulling…" / "Pushing…" until it ends: no progress, and no way to cancel it. (2 h)
-- [ ] **9.22** Remember passwords: SmartGit has its own git `credential.helper`; here passwords are only kept if git already has a credential helper configured. Decide if wanted. (2 h)
+- [x] **9.22** Remember passwords: SmartGit has its own git `credential.helper`; here passwords are only kept if git already has a credential helper configured. Decided: left to git's credential helper and ssh-agent, noted in the README. (decided)
 - [ ] **9.23** Side by Side: the left and right halves scroll sideways separately; scrolling one does not move the other. (30 min)
 - [ ] **9.24** Side by Side: a changed line is colored as a whole; the changed words inside it are not highlighted. (2 h)
 - [ ] **9.25** Pane sizes are kept between launches but not refitted when the window gets smaller: a pane can end up cut off until a splitter is dragged. (30 min)
