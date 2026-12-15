@@ -415,6 +415,31 @@ mod tests {
     }
 
     #[test]
+    fn switch_blocked_by_local_changes_keeps_branch_and_changes() {
+        let (dir, repo) = temp_repo("switch-blocked");
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        stage(repo.clone(), vec!["a.txt".into()]).unwrap();
+        commit(repo.clone(), "base".into()).unwrap();
+        let start = git(&repo, &["branch", "--show-current"], None).unwrap();
+        create_branch(repo.clone(), "other".into(), "HEAD".into(), true).unwrap();
+        std::fs::write(dir.join("a.txt"), "two\n").unwrap();
+        stage(repo.clone(), vec!["a.txt".into()]).unwrap();
+        commit(repo.clone(), "other".into()).unwrap();
+        std::fs::write(dir.join("a.txt"), "local edit\n").unwrap();
+
+        let blocked = switch_branch(repo.clone(), start.trim().into(), false);
+        let still_on = git(&repo, &["branch", "--show-current"], None).unwrap();
+        let content = std::fs::read_to_string(dir.join("a.txt")).unwrap();
+        let stashes = git(&repo, &["stash", "list"], None).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(!blocked.unwrap_err().is_empty());
+        assert_eq!(still_on.trim(), "other");
+        assert_eq!(content, "local edit\n");
+        assert_eq!(stashes, "");
+    }
+
+    #[test]
     fn parse_status_of_clean_tree_is_empty() {
         assert_eq!(parse_status(""), []);
     }

@@ -69,7 +69,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 - [x] **6.2** Command `create_branch(repo, name, start, checkout)` → `git branch` or `git switch -c`. Check the name with `git check-ref-format --branch` first. (45 min)
 - [x] **6.3** UI: "New branch" from the sidebar (start at HEAD) and from a commit's context menu (start at that commit). (45 min)
 - [x] **6.4** Command `switch_branch(repo, name)` → `git switch <name>`; for a remote branch `git switch --track <remote>/<name>`. Double-click a branch to switch. (45 min)
-- [ ] **6.5** Local changes that block the switch: show git's message as is. No auto-stash. (15 min)
+- [x] **6.5** Local changes that block the switch: show git's message as is. No auto-stash. (15 min)
 
 ### 7. Pull and push (~4 h, +1 day for 7.4)
 
