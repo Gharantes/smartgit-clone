@@ -94,6 +94,33 @@ The closest single Git command is `git pull --all --autostash`, which reads the 
 asks to force-push, and force-pushes with `--force-with-lease`. A branch without upstream gets one
 with `--set-upstream`.
 
+## Password prompts
+
+From `lib/askpass.sh`, `lib/ssh.sh`, `lib/smartssh.sh` and the classes in
+`com.syntevo.smartgit.transport.askpass` (string constants and method calls only).
+
+- **How git gets there.** When SmartGit runs git it sets `GIT_ASKPASS` to `askpass.sh`, plus its
+  own environment variables: `smartgit_intern_port` (a TCP port), `smartgit_intern_httpId` /
+  `smartgit_intern_remoteId` (which operation is asking) and `smartgit_intern_logDir`.
+- **The helper.** `askpass.sh` only starts a small Java program (`SgAskPasswordMain`) with git's
+  prompt as its argument. That program reads the variables above, connects to `127.0.0.1:<port>`,
+  sends a `get-http-credentials` request with the operation id and the prompt, closes its side, and
+  reads the reply: a line count, then lines. The first line must be `ok`; it prints the answer on
+  stdout for git and exits. Anything else makes the prompt fail.
+- **The app side.** SmartGit listens on that loopback port, shows its own login dialog and replies.
+  The id is how it knows which remote and which operation the prompt belongs to.
+- **Saved passwords.** A second helper, `SgCredentialsHelperMain`, is a git `credential.helper`
+  (`--credential=<id>`), so SmartGit can also hand git saved passwords without asking.
+- **SSH.** Two modes. `ssh.sh` runs the system ssh with `-o BatchMode=yes`, so ssh fails instead
+  of asking on a terminal. `smartssh.sh` runs SmartGit's own SSH client (`SgSshMain`, built on
+  sshj), which asks for passphrases in the UI.
+- Not seen: any secret that proves a connection comes from SmartGit's own helper, beyond the ids.
+
+What this means for 7.4: the same shape works here. The Tauri app listens on a loopback port, sets
+`GIT_ASKPASS` (and `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force` for 9.20) to a helper, and the
+helper relays the prompt to the app and prints the answer. The helper can be the app binary itself,
+started in a "relay only" mode by an environment variable, so nothing extra has to ship.
+
 ## Open questions
 
 - Confirm whether SmartGit reads objects and packfiles in Java or only the index and refs.

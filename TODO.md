@@ -84,7 +84,7 @@ SmartGit's classes are obfuscated, so rea is for the string constants and the gi
 not for its logic.
 
 - [x] **8.1** Search `/opt/smartgit/lib/smartgit.jar` strings for the git arguments SmartGit uses for commit, switch, pull and push, so our commands match its behavior. Not checked yet: which rea tool reads a JAR. (45 min)
-- [ ] **8.2** Read `askpass.sh` to see how SmartGit hands the password prompt back to its UI (input for 7.4). (15 min)
+- [x] **8.2** Read `askpass.sh` to see how SmartGit hands the password prompt back to its UI (input for 7.4). (15 min)
 
 ### 9. Follow-ups
 
@@ -111,6 +111,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.19** After a pull that stops on conflicts the repo is mid-rebase (or mid-merge), and the app does not say so: show that state, with Abort and Continue. (1.5 h)
 - [ ] **9.20** An SSH key with a passphrase and no agent: when the app is started from a terminal, ssh asks for the passphrase on that terminal and the pull waits. Same fix as 7.4. (with 7.4)
 - [ ] **9.21** A long pull or push only shows "Pulling…" / "Pushing…" until it ends: no progress, and no way to cancel it. (2 h)
+- [ ] **9.22** Remember passwords: SmartGit has its own git `credential.helper`; here passwords are only kept if git already has a credential helper configured. Decide if wanted. (2 h)
 
 ## Suggested order
 
