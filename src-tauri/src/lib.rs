@@ -22,6 +22,16 @@ struct Branch {
     sha: String,
 }
 
+#[derive(Serialize, Debug, PartialEq)]
+struct FileStatus {
+    path: String,
+    /// Path before a rename or copy.
+    old_path: Option<String>,
+    /// Porcelain status letters: `index` is HEAD vs index, `worktree` is index vs working tree.
+    index: char,
+    worktree: char,
+}
+
 /// Runs `git -C <repo> <args>` with `input` on stdin; returns stdout, or stderr as the error.
 fn git(repo: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {
     let mut child = Command::new("git")
@@ -102,11 +112,43 @@ fn show(repo: String, sha: String) -> Result<String, String> {
     git(&repo, &["show", "--no-color", "--no-ext-diff", "--format=fuller", "--stat", "--patch", &sha], None)
 }
 
+/// Parses `git status --porcelain=v2 -z` output.
+fn parse_status(out: &str) -> Vec<FileStatus> {
+    let mut records = out.split('\0');
+    let mut files = Vec::new();
+    while let Some(rec) = records.next() {
+        // Fields before the path: ordinary 8, rename/copy 9, unmerged 10.
+        let before_path = match rec.as_bytes().first() {
+            Some(b'1') => 8,
+            Some(b'2') => 9,
+            Some(b'u') => 10,
+            Some(b'?') => 1,
+            _ => continue,
+        };
+        let fields: Vec<&str> = rec.splitn(before_path + 1, ' ').collect();
+        let Some(path) = fields.get(before_path) else { continue };
+        let mut xy = if before_path == 1 { "??" } else { fields[1] }.chars();
+        files.push(FileStatus {
+            path: (*path).to_owned(),
+            old_path: (before_path == 9).then(|| records.next().unwrap_or_default().to_owned()),
+            index: xy.next().unwrap_or('.'),
+            worktree: xy.next().unwrap_or('.'),
+        });
+    }
+    files
+}
+
+/// Lists changed, staged, untracked and conflicted files.
+#[tauri::command(async)]
+fn status(repo: String) -> Result<Vec<FileStatus>, String> {
+    Ok(parse_status(&git(&repo, &["status", "--porcelain=v2", "-z", "--untracked-files=all"], None)?))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

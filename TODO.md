@@ -44,7 +44,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 
 ### 3. Working tree status (~3 h)
 
-- [ ] **3.1** New command `status(repo)`: parse `git status --porcelain=v2 -z --untracked-files=all` into path, old path (renames), index state and worktree state. (1.5 h)
+- [x] **3.1** New command `status(repo)`: parse `git status --porcelain=v2 -z --untracked-files=all` into path, old path (renames), index state and worktree state. (1.5 h)
 - [ ] **3.2** Rust unit tests for the parser: modified, added, deleted, renamed, untracked, conflicted, path with spaces. (30 min)
 - [ ] **3.3** "Working Tree (N changed)" row at the top of the graph, above HEAD, hidden when clean. (30 min)
 - [ ] **3.4** Selecting that row fills the Files pane: name, state icon/label, staged or not. (30 min)
