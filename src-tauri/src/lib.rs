@@ -32,7 +32,7 @@ struct FileStatus {
     worktree: char,
 }
 
-/// Runs `git -C <repo> <args>` with `input` on stdin; returns stdout, or stderr as the error.
+/// Runs `git -C <repo> <args>` with `input` on stdin; returns stdout, or stderr (stdout if empty) as the error.
 fn git(repo: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {
     git_exit_ok(repo, args, input, &[0])
 }
@@ -60,7 +60,9 @@ fn git_exit_ok(repo: &str, args: &[&str], input: Option<&str>, ok: &[i32]) -> Re
     if out.status.code().is_some_and(|c| ok.contains(&c)) {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
+        // Some failures, like `commit` with nothing staged, explain themselves on stdout.
+        let err = if out.stderr.is_empty() { &out.stdout } else { &out.stderr };
+        Err(String::from_utf8_lossy(err).trim().to_owned())
     }
 }
 
@@ -189,18 +191,24 @@ fn unstage(repo: String, paths: Vec<String>) -> Result<(), String> {
     git(&repo, &args, None).map(drop)
 }
 
+/// Commits the staged changes with `message`; returns git's summary.
+#[tauri::command(async)]
+fn commit(repo: String, message: String) -> Result<String, String> {
+    git(&repo, &["commit", "-F", "-"], Some(&message))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{file_diff, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{commit, file_diff, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -210,6 +218,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let repo = dir.to_str().unwrap().to_owned();
         git(&repo, &["init", "-q"], None).unwrap();
+        for (k, v) in [("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false")] {
+            git(&repo, &["config", k, v], None).unwrap();
+        }
         (dir, repo)
     }
 
@@ -280,7 +291,7 @@ mod tests {
         assert_eq!(states(&repo), ["?? a*.txt", "?? ab.txt"]);
 
         stage(repo.clone(), p("a*.txt")).unwrap();
-        git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "base"], None).unwrap();
+        git(&repo, &["commit", "-qm", "base"], None).unwrap();
         std::fs::write(dir.join("a*.txt"), "two\n").unwrap();
         stage(repo.clone(), p("a*.txt")).unwrap();
         assert_eq!(states(&repo), ["M. a*.txt", "?? ab.txt"]);
@@ -295,6 +306,21 @@ mod tests {
         let after = states(&repo);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(after, [".D a*.txt", "?? ab.txt", "?? c.txt"]);
+    }
+
+    #[test]
+    fn commit_uses_message_as_given_and_fails_with_nothing_staged() {
+        let (dir, repo) = temp_repo("commit");
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        let nothing = commit(repo.clone(), "x".into());
+        stage(repo.clone(), vec!["a.txt".into()]).unwrap();
+        let message = "Subject with \"quotes\" and $HOME\n\nBody line";
+        let done = commit(repo.clone(), message.into());
+        let logged = git(&repo, &["log", "-1", "--format=%B"], None);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!nothing.unwrap_err().is_empty(), "error must explain itself");
+        assert!(done.unwrap().contains("Subject with"));
+        assert_eq!(logged.unwrap().trim_end(), message);
     }
 
     #[test]

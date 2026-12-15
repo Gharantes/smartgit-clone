@@ -59,7 +59,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 ### 5. Commit (~3 h)
 
 - [x] **5.1** Commands `stage(repo, paths)` → `git add -- <paths>` and `unstage(repo, paths)` → `git restore --staged -- <paths>`. Shape depends on D2. (45 min)
-- [ ] **5.2** Command `commit(repo, message)` → `git commit -F -`, message on stdin. Show hook output and errors in the status bar. (45 min)
+- [x] **5.2** Command `commit(repo, message)` → `git commit -F -`, message on stdin. Show hook output and errors in the status bar. (45 min)
 - [ ] **5.3** Commit box under the Files pane: message field, Commit button disabled when nothing is staged or the message is empty. (1 h)
 - [ ] **5.4** After commit: refresh, select the new commit. (30 min)
 
@@ -101,6 +101,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.9** A conflicted file's diff is git's combined format (`@@@`, two-column `++`/`--` prefixes): it shows without colors or line numbers. (30 min)
 - [ ] **9.10** Stage/Unstage work on one file at a time: allow selecting several files (Shift/Ctrl+click), or the whole Working Tree. (1 h)
 - [ ] **9.11** Every refresh (also on window focus) reloads the selected file's diff and scrolls Changes back to the top. (20 min)
+- [ ] **9.12** Hook output (e.g. `pre-commit`) is shown only when the commit fails; on success git's stderr is dropped. (20 min)
 
 ## Suggested order
 
