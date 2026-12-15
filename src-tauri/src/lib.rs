@@ -167,18 +167,56 @@ fn file_diff(repo: String, path: String, old_path: Option<String>, staged: bool,
     git(&repo, &args, None)
 }
 
+/// Stages files: changes, new files and deletions.
+#[tauri::command(async)]
+fn stage(repo: String, paths: Vec<String>) -> Result<(), String> {
+    let mut args = vec!["--literal-pathspecs", "add", "--"];
+    args.extend(paths.iter().map(String::as_str));
+    git(&repo, &args, None).map(drop)
+}
+
+/// Unstages files, keeping their working tree changes.
+#[tauri::command(async)]
+fn unstage(repo: String, paths: Vec<String>) -> Result<(), String> {
+    // Before the first commit there is no HEAD to restore from, so drop the files from the index.
+    let unborn = git(&repo, &["rev-parse", "--verify", "-q", "HEAD"], None).is_err();
+    let mut args = if unborn {
+        vec!["--literal-pathspecs", "rm", "--cached", "-q", "--"]
+    } else {
+        vec!["--literal-pathspecs", "restore", "--staged", "--"]
+    };
+    args.extend(paths.iter().map(String::as_str));
+    git(&repo, &args, None).map(drop)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{file_diff, git, parse_status, FileStatus};
+    use super::{file_diff, git, parse_status, stage, status, unstage, FileStatus};
+    use std::path::PathBuf;
+
+    /// Empty repo in a temp dir named after the test; returns its dir and path string.
+    fn temp_repo(tag: &str) -> (PathBuf, String) {
+        let dir = std::env::temp_dir().join(format!("smartgit-clone-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let repo = dir.to_str().unwrap().to_owned();
+        git(&repo, &["init", "-q"], None).unwrap();
+        (dir, repo)
+    }
+
+    /// Index and worktree letters per path, as `"XY path"`.
+    fn states(repo: &str) -> Vec<String> {
+        status(repo.into()).unwrap().iter().map(|f| format!("{}{} {}", f.index, f.worktree, f.path)).collect()
+    }
 
     #[test]
     fn git_reads_stdin() {
@@ -219,16 +257,44 @@ mod tests {
 
     #[test]
     fn file_diff_of_untracked_file_is_all_added() {
-        let dir = std::env::temp_dir().join(format!("smartgit-clone-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let repo = dir.to_str().unwrap().to_owned();
-        git(&repo, &["init", "-q"], None).unwrap();
+        let (dir, repo) = temp_repo("untracked-diff");
         std::fs::write(dir.join("new file.txt"), "one\ntwo\n").unwrap();
         let diff = file_diff(repo, "new file.txt".into(), None, false, true);
         std::fs::remove_dir_all(&dir).unwrap();
         let diff = diff.unwrap();
         assert!(diff.contains("new file mode"), "{diff}");
         assert!(diff.contains("+one\n+two\n"), "{diff}");
+    }
+
+    #[test]
+    fn stage_and_unstage_before_and_after_first_commit() {
+        let (dir, repo) = temp_repo("stage");
+        let p = |s: &str| vec![s.to_owned()];
+        std::fs::write(dir.join("a*.txt"), "one\n").unwrap();
+        std::fs::write(dir.join("ab.txt"), "other\n").unwrap();
+
+        // No HEAD yet; the `*` must not match ab.txt.
+        stage(repo.clone(), p("a*.txt")).unwrap();
+        assert_eq!(states(&repo), ["A. a*.txt", "?? ab.txt"]);
+        unstage(repo.clone(), p("a*.txt")).unwrap();
+        assert_eq!(states(&repo), ["?? a*.txt", "?? ab.txt"]);
+
+        stage(repo.clone(), p("a*.txt")).unwrap();
+        git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "base"], None).unwrap();
+        std::fs::write(dir.join("a*.txt"), "two\n").unwrap();
+        stage(repo.clone(), p("a*.txt")).unwrap();
+        assert_eq!(states(&repo), ["M. a*.txt", "?? ab.txt"]);
+        unstage(repo.clone(), p("a*.txt")).unwrap();
+        assert_eq!(states(&repo), [".M a*.txt", "?? ab.txt"]);
+
+        // A staged rename is undone by unstaging both paths.
+        git(&repo, &["checkout", "-q", "--", "."], None).unwrap();
+        git(&repo, &["--literal-pathspecs", "mv", "a*.txt", "c.txt"], None).unwrap();
+        assert_eq!(states(&repo), ["R. c.txt", "?? ab.txt"]);
+        unstage(repo.clone(), vec!["c.txt".into(), "a*.txt".into()]).unwrap();
+        let after = states(&repo);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(after, [".D a*.txt", "?? ab.txt", "?? c.txt"]);
     }
 
     #[test]

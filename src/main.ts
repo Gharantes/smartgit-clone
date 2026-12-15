@@ -14,6 +14,8 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
 let repo = "";
 let selected = "";
 let files: FileStatus[] = [];
+/** File selected in the Files pane, if any. */
+let selectedFile: FileStatus | null = null;
 /** `selected` value for the Working Tree row. */
 const WORKTREE = "worktree";
 
@@ -137,8 +139,11 @@ function markSelected(sha: string, scroll = false) {
   if (scroll) tr?.scrollIntoView({ block: "center" });
 }
 
+/** Fills the Files pane; the selected file stays selected if it is still in `list`. */
 function renderFiles(list: FileStatus[]) {
   const tbody = $("#files tbody");
+  const keep = list.find((f) => f.path === selectedFile?.path);
+  selectFileButtons(null);
   tbody.replaceChildren(
     ...list.map((f) => {
       const { state, staged } = describe(f);
@@ -148,15 +153,36 @@ function renderFiles(list: FileStatus[]) {
       const name = el("td", "name", f.path);
       name.title = f.old_path ? `${f.old_path} → ${f.path}` : f.path;
       tr.append(name, el("td", "state", state), el("td", "staged", staged));
+      if (f === keep) selectFile(tr, f);
       return tr;
     }),
   );
+}
+
+/** Remembers the selected file and enables Stage/Unstage for what it has to stage or unstage. */
+function selectFileButtons(f: FileStatus | null) {
+  selectedFile = f;
+  $<HTMLButtonElement>("#stage").disabled = !f || f.worktree === ".";
+  $<HTMLButtonElement>("#unstage").disabled = !f || f.index === "." || f.index === "?";
+}
+
+async function stageSelected(command: "stage" | "unstage") {
+  const f = selectedFile;
+  if (!f) return;
+  const paths = command === "unstage" && f.old_path ? [f.path, f.old_path] : [f.path];
+  try {
+    await invoke(command, { repo, paths });
+    await refresh();
+  } catch (e) {
+    setStatus(String(e));
+  }
 }
 
 /** Shows one working tree file's diff: staged changes if all are staged, else unstaged ones. */
 async function selectFile(tr: HTMLElement, f: FileStatus) {
   for (const row of document.querySelectorAll("#files tr.selected")) row.classList.remove("selected");
   tr.classList.add("selected");
+  selectFileButtons(f);
   const { state, staged } = describe(f);
   const title = `Changes of ${f.path} (${state}) — ${staged === "Yes" ? "HEAD vs. Index" : "Index vs. Working Tree"}`;
   try {
@@ -252,6 +278,8 @@ window.addEventListener("DOMContentLoaded", () => {
       selectCommit(next.dataset.sha);
     }
   });
+  $("#stage").addEventListener("click", () => stageSelected("stage"));
+  $("#unstage").addEventListener("click", () => stageSelected("unstage"));
   $("#open-form").addEventListener("submit", (e) => {
     e.preventDefault();
     openRepo($<HTMLInputElement>("#repo-path").value.trim());
