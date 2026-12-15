@@ -65,6 +65,35 @@ Each milestone ends with something usable on a real repository.
 7. **Workflows** — submodules, worktrees, LFS, Git-Flow, bisect.
 8. **Hosting and AI** — pull requests for GitHub/GitLab, then AI commit messages.
 
+## Pull and push
+
+From the string constants and UI text in `smartgit.jar` (26.1.057), extracted with rea. Class
+bodies were not decompiled, so the order of steps is inferred from messages, not read from code.
+
+**Pull** is a fetch followed by a merge or a rebase onto the tracked branch.
+
+- Merge or rebase is chosen per repository in a "Configure Pull" dialog (Rebase is the recommended
+  option). The class that reads this uses Git's own settings: `pull.rebase` (`true`, `false`,
+  `merges`, `preserve`), `branch.<name>.rebase` and `branch.autosetuprebase`. So it follows the
+  same rules as `git pull`.
+- The Pull dialog can fetch from all remotes and update tags. The local preferences here have
+  "fetch from all remotes" on and "fetch only" off; `~/.gitconfig` has `pull.rebase = true`.
+- Local changes are stashed before the pull and restored after it. On conflict the stash is
+  kept ("local changes prior to the Pull will be preserved in the stash").
+- `pull.ff = only` is respected: if a fast-forward is not possible, the pull stops with a message.
+- Rebase uses `--fork-point` (setting `pull.rebase.detectForkPoint`, on by default).
+- If rebase is chosen and the unpushed commits contain a merge commit, it asks whether to merge
+  instead (setting `pull.rebase.mergeCommit.mergeOrRebase`, default "ask").
+- Untracked files that block the pull: it offers to stash them too and retry.
+
+The closest single Git command is `git pull --all --autostash`, which reads the same settings.
+
+**Push** runs `git push --porcelain --progress`, with `--recurse-submodules=check`,
+`--force-with-lease`, `--tags`, `--no-verify` and `--prune` as options. Before pushing it asks
+"Do you want to push branch 'X'?" (with "Don't show again"). If the push is not a fast-forward it
+asks to force-push, and force-pushes with `--force-with-lease`. A branch without upstream gets one
+with `--set-upstream`.
+
 ## Open questions
 
 - Confirm whether SmartGit reads objects and packfiles in Java or only the index and refs.
