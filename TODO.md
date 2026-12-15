@@ -52,7 +52,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 ### 4. Changes view (~3 h, +4 h with Side by Side)
 
 - [x] **4.1** New command `file_diff(repo, path, staged)`: `git diff -- <path>` (index vs working tree) or `git diff --cached -- <path>` (HEAD vs index). Path always after `--`. (45 min)
-- [ ] **4.2** Untracked files: `git diff --no-index /dev/null <path>` exits 1 when files differ, so `git()` must treat that as success here. (45 min)
+- [x] **4.2** Untracked files: `git diff --no-index /dev/null <path>` exits 1 when files differ, so `git()` must treat that as success here. (45 min)
 - [ ] **4.3** "Changes of `<file>` (`<state>`) — Index vs. Working Tree" header, reuse `renderDiff`, line numbers in a gutter. Binary files show a one-line note. (1.5 h)
 - [ ] **4.4** Side by Side view (only if D3 says so). (4 h)
 

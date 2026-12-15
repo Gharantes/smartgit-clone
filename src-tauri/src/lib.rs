@@ -34,6 +34,11 @@ struct FileStatus {
 
 /// Runs `git -C <repo> <args>` with `input` on stdin; returns stdout, or stderr as the error.
 fn git(repo: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {
+    git_exit_ok(repo, args, input, &[0])
+}
+
+/// Like `git`, but any exit code in `ok` counts as success.
+fn git_exit_ok(repo: &str, args: &[&str], input: Option<&str>, ok: &[i32]) -> Result<String, String> {
     let mut child = Command::new("git")
         .args(["-C", repo, "-c", "core.quotepath=off", "--no-pager"])
         .args(args)
@@ -52,7 +57,7 @@ fn git(repo: &str, args: &[&str], input: Option<&str>) -> Result<String, String>
         child.wait_with_output()
     })
     .map_err(|e| format!("could not run git: {e}"))?;
-    if out.status.success() {
+    if out.status.code().is_some_and(|c| ok.contains(&c)) {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
         Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
@@ -145,9 +150,13 @@ fn status(repo: String) -> Result<Vec<FileStatus>, String> {
 }
 
 /// Diff of one file: HEAD vs index when `staged`, else index vs working tree.
-/// `old_path` lets a staged rename show as a rename.
+/// `old_path` lets a staged rename show as a rename; an untracked file shows as all added.
 #[tauri::command(async)]
-fn file_diff(repo: String, path: String, old_path: Option<String>, staged: bool) -> Result<String, String> {
+fn file_diff(repo: String, path: String, old_path: Option<String>, staged: bool, untracked: bool) -> Result<String, String> {
+    if untracked {
+        // --no-index exits 1 when the files differ.
+        return git_exit_ok(&repo, &["diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", &path], None, &[0, 1]);
+    }
     // Literal pathspecs: names like `*.txt` or `:x` mean that exact file.
     let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff"];
     if staged {
@@ -169,7 +178,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{git, parse_status, FileStatus};
+    use super::{file_diff, git, parse_status, FileStatus};
 
     #[test]
     fn git_reads_stdin() {
@@ -206,6 +215,20 @@ mod tests {
                 file("untracked file.txt", None, '?', '?'),
             ]
         );
+    }
+
+    #[test]
+    fn file_diff_of_untracked_file_is_all_added() {
+        let dir = std::env::temp_dir().join(format!("smartgit-clone-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let repo = dir.to_str().unwrap().to_owned();
+        git(&repo, &["init", "-q"], None).unwrap();
+        std::fs::write(dir.join("new file.txt"), "one\ntwo\n").unwrap();
+        let diff = file_diff(repo, "new file.txt".into(), None, false, true);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let diff = diff.unwrap();
+        assert!(diff.contains("new file mode"), "{diff}");
+        assert!(diff.contains("+one\n+two\n"), "{diff}");
     }
 
     #[test]

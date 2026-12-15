@@ -157,7 +157,7 @@ async function selectFile(tr: HTMLElement, f: FileStatus) {
   for (const row of document.querySelectorAll("#files tr.selected")) row.classList.remove("selected");
   tr.classList.add("selected");
   try {
-    renderDiff(await invoke<string>("file_diff", { repo, path: f.path, oldPath: f.old_path, staged: describe(f).staged === "Yes" }));
+    renderDiff(await invoke<string>("file_diff", { repo, path: f.path, oldPath: f.old_path, staged: describe(f).staged === "Yes", untracked: f.index === "?" }));
   } catch (e) {
     $("#diff").textContent = String(e);
   }
