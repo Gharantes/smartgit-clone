@@ -107,7 +107,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.15** A commit message typed in one repo stays in the box after opening another repo, so it could be committed there by mistake. Decide: keep one draft per repo, or clear it on switch. (20 min)
 - [x] **9.16** Pull with rebase when unpushed commits include a merge commit: SmartGit asks whether to merge instead. (30 min)
 - [x] **9.17** Pull blocked by untracked files: SmartGit offers to stash them too and retry. (30 min)
-- [ ] **9.18** Push like SmartGit: ask "Push branch X?" first, and when the push is not a fast-forward offer a force push with `--force-with-lease`. Decide if wanted. (1 h)
+- [x] **9.18** Push like SmartGit: ask "Do you want to push branch 'X'?" first, with "Don't show again". Decided: no force-push offer when the push is not a fast-forward. (1 h)
 - [ ] **9.19** After a pull that stops on conflicts the repo is mid-rebase (or mid-merge), and the app does not say so: show that state, with Abort and Continue. (1.5 h)
 - [x] **9.20** An SSH key with a passphrase and no agent: when the app is started from a terminal, ssh asks for the passphrase on that terminal and the pull waits. Same fix as 7.4. (with 7.4)
 - [ ] **9.21** A long pull or push only shows "Pulling…" / "Pushing…" until it ends: no progress, and no way to cancel it. (2 h)
@@ -118,6 +118,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.26** Files pane: Shift+Arrow does not extend the selection; only Shift+click and Ctrl+A select several files from the keyboard side. (15 min)
 - [ ] **9.27** Check Out dialog: "Create local branch" with a name that already exists shows git's error; SmartGit asks "The branch 'x' already exists. Do you want to overwrite it?". (30 min)
 - [ ] **9.28** Stashes are not shown in the app: the untracked files saved by 9.17, or local changes kept in the stash after a pull conflict, can only be seen and re-applied with `git stash` on the command line. (2 h)
+- [ ] **9.29** "Don't show again" on the push question cannot be undone in the app (no Preferences yet); only clearing the app's saved settings brings the question back. (30 min)
 
 ## Suggested order
 

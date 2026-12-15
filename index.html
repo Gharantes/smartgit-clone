@@ -111,6 +111,17 @@
         </div>
       </form>
     </dialog>
+    <dialog id="push-dialog" aria-labelledby="push-title">
+      <form method="dialog">
+        <strong id="push-title">Do you want to push branch '<span id="push-branch"></span>'?</strong>
+        <p>1 branch will be pushed to '<span id="push-remote"></span>'.</p>
+        <label><input type="checkbox" id="push-dont-ask" /> Don't show again</label>
+        <div class="actions">
+          <button value="push">Push</button>
+          <button value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="remote-dialog" aria-labelledby="remote-title">
       <form method="dialog">
         <label id="remote-title" for="remote-select">Push <span id="remote-branch"></span> to</label>

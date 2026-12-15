@@ -147,7 +147,7 @@ async function checkoutRemote(b: Branch) {
   try {
     remotes = await invoke<string[]>("remotes", { repo });
   } catch {}
-  const remote = remotes.filter((r) => b.name.startsWith(`${r}/`)).sort((x, y) => y.length - x.length)[0] ?? b.name.split("/")[0];
+  const remote = remoteOf(b.name, remotes);
   const short = b.name.slice(remote.length + 1);
   const local = branchList.some((l) => l.kind === "heads" && l.name === short);
   let [ahead, behind] = [0, 0];
@@ -259,21 +259,50 @@ async function askStashUntracked(paths: string[]): Promise<boolean> {
 async function pushCurrent() {
   const cur = branchList.find((b) => b.current);
   let remote: string | undefined;
-  if (cur && !cur.upstream) {
+  if (cur) {
     let list: string[];
     try {
       list = await invoke<string[]>("remotes", { repo });
     } catch (e) {
       return setStatus(String(e));
     }
-    if (!list.length) return setStatus("No remote to push to");
-    remote = list.length === 1 ? list[0] : await askRemote(cur.name, list);
-    if (!remote) return;
+    // Choosing among several remotes already asks; every other push is confirmed like SmartGit.
+    const picked = !cur.upstream && list.length > 1;
+    if (!cur.upstream) {
+      if (!list.length) return setStatus("No remote to push to");
+      remote = picked ? await askRemote(cur.name, list) : list[0];
+      if (!remote) return;
+    }
+    if (!picked && !(await confirmPush(cur.name, remote ?? remoteOf(cur.upstream, list)))) return;
   }
   remoteOp("Pushing…", async () => {
     await invoke("push", { repo, remote: remote ?? null });
     return remote ? `Pushed ${cur!.name} to ${remote}` : "Pushed";
   });
+}
+
+/** SmartGit's "Do you want to push branch 'X'?"; true for Push. "Don't show again" is remembered. */
+async function confirmPush(branch: string, remote: string): Promise<boolean> {
+  try {
+    if (localStorage.getItem("confirmPush") === "no") return true;
+  } catch {}
+  const dialog = $<HTMLDialogElement>("#push-dialog");
+  $("#push-branch").textContent = branch;
+  $("#push-remote").textContent = remote;
+  $<HTMLInputElement>("#push-dont-ask").checked = false;
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+  const ok = dialog.returnValue === "push";
+  if (ok && $<HTMLInputElement>("#push-dont-ask").checked) {
+    try { localStorage.setItem("confirmPush", "no"); } catch {}
+  }
+  return ok;
+}
+
+/** Remote part of a remote branch name like `origin/dev`, using the longest matching remote. */
+function remoteOf(branch: string, remotes: string[]): string {
+  return remotes.filter((r) => branch.startsWith(`${r}/`)).sort((x, y) => y.length - x.length)[0] ?? branch.split("/")[0];
 }
 
 /** Asks which remote to push `branch` to; undefined on Cancel or Escape. */
