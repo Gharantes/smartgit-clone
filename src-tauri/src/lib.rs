@@ -275,15 +275,41 @@ fn create_branch(repo: String, name: String, start: String, checkout: bool) -> R
     git(&repo, args, None).map(drop)
 }
 
-/// Switches to local branch `name`, or for a remote branch (`origin/x`) creates local `x` tracking it.
+/// Switches to local branch `name`.
 #[tauri::command(async)]
-fn switch_branch(repo: String, name: String, remote: bool) -> Result<(), String> {
-    let args: &[&str] = if remote {
-        &["switch", "--track", "--end-of-options", &name]
-    } else {
-        &["switch", "--end-of-options", &name]
-    };
-    git(&repo, args, None).map(drop)
+fn switch_branch(repo: String, name: String) -> Result<(), String> {
+    git(&repo, &["switch", "--end-of-options", &name], None).map(drop)
+}
+
+/// Checks out remote branch `remote` (`origin/dev`) as the Check Out dialog chose:
+/// `local` switches to local branch `name`, `fastForward` also fast-forwards it to `remote`,
+/// `create` makes local branch `name` there (tracking `remote` if `track`), `detached` checks
+/// out the commit without a branch.
+#[tauri::command(async)]
+fn checkout_remote(repo: String, remote: String, action: String, name: String, track: bool) -> Result<(), String> {
+    let target = format!("refs/remotes/{remote}");
+    match action.as_str() {
+        "local" => switch_branch(repo, name),
+        "fastForward" => {
+            switch_branch(repo.clone(), name)?;
+            git(&repo, &["merge", "--ff-only", "--end-of-options", &target], None).map(drop)
+        }
+        "create" => {
+            let track = if track { "--track" } else { "--no-track" };
+            git(&repo, &["switch", track, "-c", &name, "--end-of-options", &target], None).map(drop)
+        }
+        "detached" => git(&repo, &["switch", "--detach", "--end-of-options", &target], None).map(drop),
+        _ => Err(format!("unknown checkout action: {action}")),
+    }
+}
+
+/// Commits local branch `local` has that remote branch `remote` lacks, and the reverse.
+#[tauri::command(async)]
+fn ahead_behind(repo: String, local: String, remote: String) -> Result<(u32, u32), String> {
+    let range = format!("refs/heads/{local}...refs/remotes/{remote}");
+    let out = git(&repo, &["rev-list", "--left-right", "--count", &range], None)?;
+    let mut n = out.split_whitespace().map(|n| n.parse().unwrap_or(0));
+    Ok((n.next().unwrap_or(0), n.next().unwrap_or(0)))
 }
 
 /// Current branch name, or empty when HEAD is detached.
@@ -358,14 +384,14 @@ pub fn run() {
             })?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch, commit_files, commit_diff, pull_command, push_command, remotes, askpass_answer])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, checkout_remote, ahead_behind, head_branch, commit_files, commit_diff, pull_command, push_command, remotes, askpass_answer])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{branches, commit, commit_diff, commit_files, create_branch, file_diff, pull, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{ahead_behind, branches, checkout_remote, commit, commit_diff, commit_files, create_branch, file_diff, pull, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -537,18 +563,59 @@ mod tests {
         git(&repo, &["remote", "add", "origin", "/nonexistent"], None).unwrap();
         git(&repo, &["update-ref", "refs/remotes/origin/team/rb", "HEAD"], None).unwrap();
 
-        switch_branch(repo.clone(), "feat".into(), false).unwrap();
+        switch_branch(repo.clone(), "feat".into()).unwrap();
         let on_feat = git(&repo, &["branch", "--show-current"], None).unwrap();
-        switch_branch(repo.clone(), "origin/team/rb".into(), true).unwrap();
-        let on_rb = git(&repo, &["branch", "--show-current"], None).unwrap();
-        let upstream = git(&repo, &["rev-parse", "--abbrev-ref", "team/rb@{upstream}"], None).unwrap();
-        let missing = switch_branch(repo.clone(), "nope".into(), false);
+        let missing = switch_branch(repo.clone(), "nope".into());
         std::fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(on_feat.trim(), "feat");
-        assert_eq!(on_rb.trim(), "team/rb");
-        assert_eq!(upstream.trim(), "origin/team/rb");
         assert!(!missing.unwrap_err().is_empty());
+    }
+
+    #[test]
+    fn checkout_remote_local_fast_forward_create_and_detached() {
+        let (dir, repo) = temp_repo("checkout-remote");
+        let commit_file = |text: &str| {
+            std::fs::write(dir.join("a.txt"), text).unwrap();
+            stage(repo.clone(), vec!["a.txt".into()]).unwrap();
+            commit(repo.clone(), text.into()).unwrap();
+        };
+        commit_file("one\n");
+        let main = git(&repo, &["branch", "--show-current"], None).unwrap().trim().to_owned();
+        create_branch(repo.clone(), "dev".into(), "HEAD".into(), false).unwrap();
+        commit_file("two\n");
+        git(&repo, &["remote", "add", "origin", "/nonexistent"], None).unwrap();
+        git(&repo, &["update-ref", "refs/remotes/origin/dev", "HEAD"], None).unwrap();
+        let head = || git(&repo, &["rev-parse", "HEAD"], None).unwrap();
+        let current = || git(&repo, &["branch", "--show-current"], None).unwrap().trim().to_owned();
+        let remote_sha = head();
+
+        let behind = ahead_behind(repo.clone(), "dev".into(), "origin/dev".into());
+        checkout_remote(repo.clone(), "origin/dev".into(), "local".into(), "dev".into(), false).unwrap();
+        let local = (current(), head() == remote_sha);
+        switch_branch(repo.clone(), main.clone()).unwrap();
+        checkout_remote(repo.clone(), "origin/dev".into(), "fastForward".into(), "dev".into(), false).unwrap();
+        let fast_forwarded = (current(), head() == remote_sha);
+        checkout_remote(repo.clone(), "origin/dev".into(), "create".into(), "dev2".into(), true).unwrap();
+        let tracked = git(&repo, &["rev-parse", "--abbrev-ref", "dev2@{upstream}"], None);
+        checkout_remote(repo.clone(), "origin/dev".into(), "create".into(), "dev3".into(), false).unwrap();
+        let untracked = git(&repo, &["rev-parse", "--abbrev-ref", "dev3@{upstream}"], None);
+        let exists = checkout_remote(repo.clone(), "origin/dev".into(), "create".into(), "dev3".into(), false);
+        checkout_remote(repo.clone(), "origin/dev".into(), "detached".into(), "".into(), false).unwrap();
+        let detached = (current(), head() == remote_sha);
+        commit_file("three\n");
+        create_branch(repo.clone(), "ahead".into(), "HEAD".into(), false).unwrap();
+        let ahead = ahead_behind(repo.clone(), "ahead".into(), "origin/dev".into());
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(behind.unwrap(), (0, 1));
+        assert_eq!(local, ("dev".into(), false));
+        assert_eq!(fast_forwarded, ("dev".into(), true));
+        assert_eq!(tracked.unwrap().trim(), "origin/dev");
+        assert!(untracked.is_err());
+        assert!(exists.is_err());
+        assert_eq!(detached, ("".into(), true));
+        assert_eq!(ahead.unwrap(), (1, 0));
     }
 
     #[test]
@@ -564,7 +631,7 @@ mod tests {
         commit(repo.clone(), "other".into()).unwrap();
         std::fs::write(dir.join("a.txt"), "local edit\n").unwrap();
 
-        let blocked = switch_branch(repo.clone(), start.trim().into(), false);
+        let blocked = switch_branch(repo.clone(), start.trim().into());
         let still_on = git(&repo, &["branch", "--show-current"], None).unwrap();
         let content = std::fs::read_to_string(dir.join("a.txt")).unwrap();
         let stashes = git(&repo, &["stash", "list"], None).unwrap();
@@ -675,7 +742,7 @@ mod tests {
         pull(other.clone()).unwrap();
         edit(&other_dir, &other, "theirs\n");
         let theirs = push(other.clone(), None);
-        switch_branch(me.clone(), "main".into(), false).or_else(|_| switch_branch(me.clone(), "master".into(), false)).unwrap();
+        switch_branch(me.clone(), "main".into()).or_else(|_| switch_branch(me.clone(), "master".into())).unwrap();
         edit(&me_dir, &me, "mine again\n");
         let rejected = push(me.clone(), None);
         let remote_list = remotes(me.clone());

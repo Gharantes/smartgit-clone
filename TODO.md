@@ -103,7 +103,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.11** Every refresh (also on window focus) reloads the selected file's diff and scrolls Changes back to the top. (20 min)
 - [x] **9.12** Hook output (e.g. `pre-commit`) is shown only when the commit fails; on success git's stderr is dropped. (20 min)
 - [x] **9.13** The commit right-click menu needs a mouse: open it with the Menu key / Shift+F10 too, and move in it with the arrow keys. (30 min)
-- [ ] **9.14** Double-clicking `origin/dev` when a local `dev` already exists fails with git's "already exists" error. Check what SmartGit does (rea, task 8) and match, e.g. offer to switch to the local `dev`. (30 min)
+- [x] **9.14** Double-clicking `origin/dev` when a local `dev` already exists fails with git's "already exists" error. Check what SmartGit does (rea, task 8) and match, e.g. offer to switch to the local `dev`. (30 min)
 - [ ] **9.15** A commit message typed in one repo stays in the box after opening another repo, so it could be committed there by mistake. Decide: keep one draft per repo, or clear it on switch. (20 min)
 - [ ] **9.16** Pull with rebase when unpushed commits include a merge commit: SmartGit asks whether to merge instead. (30 min)
 - [ ] **9.17** Pull blocked by untracked files: SmartGit offers to stash them too and retry. (30 min)
@@ -116,6 +116,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.24** Side by Side: a changed line is colored as a whole; the changed words inside it are not highlighted. (2 h)
 - [ ] **9.25** Pane sizes are kept between launches but not refitted when the window gets smaller: a pane can end up cut off until a splitter is dragged. (30 min)
 - [ ] **9.26** Files pane: Shift+Arrow does not extend the selection; only Shift+click and Ctrl+A select several files from the keyboard side. (15 min)
+- [ ] **9.27** Check Out dialog: "Create local branch" with a name that already exists shows git's error; SmartGit asks "The branch 'x' already exists. Do you want to overwrite it?". (30 min)
 
 ## Suggested order
 

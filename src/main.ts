@@ -130,13 +130,65 @@ async function createBranch(name: string, start: string, checkout: boolean) {
 }
 
 async function switchBranch(b: Branch) {
+  if (b.kind === "remotes") return checkoutRemote(b);
   try {
-    await invoke("switch_branch", { repo, name: b.name, remote: b.kind === "remotes" });
+    await invoke("switch_branch", { repo, name: b.name });
     await refresh();
     setStatus(`Switched to ${b.name}`);
   } catch (e) {
     setStatus(String(e));
   }
+}
+
+/** SmartGit's Check Out dialog for a remote branch: use the local branch of the same name
+ * (optionally fast-forwarded), create a local branch, or check out the commit read-only. */
+async function checkoutRemote(b: Branch) {
+  let remotes: string[] = [];
+  try {
+    remotes = await invoke<string[]>("remotes", { repo });
+  } catch {}
+  const remote = remotes.filter((r) => b.name.startsWith(`${r}/`)).sort((x, y) => y.length - x.length)[0] ?? b.name.split("/")[0];
+  const short = b.name.slice(remote.length + 1);
+  const local = branchList.some((l) => l.kind === "heads" && l.name === short);
+  let [ahead, behind] = [0, 0];
+  if (local) {
+    try {
+      [ahead, behind] = await invoke<[number, number]>("ahead_behind", { repo, local: short, remote: b.name });
+    } catch {}
+  }
+  const dialog = $<HTMLDialogElement>("#checkout-dialog");
+  for (const s of dialog.querySelectorAll(".co-remote")) s.textContent = b.name;
+  for (const s of dialog.querySelectorAll(".co-local")) s.textContent = short;
+  $("#co-local-row").hidden = !local;
+  $("#co-ff-row").hidden = !(local && behind > 0 && ahead === 0);
+  $("#co-warning").textContent = !local || !behind ? ""
+    : ahead ? `Local branch '${short}' is diverged from checkout target '${b.name}'.`
+    : `Local branch '${short}' is behind checkout target '${b.name}'.`;
+  const name = $<HTMLInputElement>("#co-name");
+  const track = $<HTMLInputElement>("#co-track");
+  name.value = short;
+  track.checked = true;
+  dialog.querySelector<HTMLInputElement>(`input[name=co][value=${local ? "local" : "create"}]`)!.checked = true;
+  updateCheckoutDialog();
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+  if (dialog.returnValue !== "ok") return;
+  const action = dialog.querySelector<HTMLInputElement>("input[name=co]:checked")!.value;
+  try {
+    await invoke("checkout_remote", { repo, remote: b.name, action, name: name.value.trim(), track: track.checked });
+    await refresh();
+    setStatus(action === "detached" ? `Checked out ${b.name} (no branch)` : `Switched to ${action === "create" ? name.value.trim() : short}`);
+  } catch (e) {
+    setStatus(String(e));
+  }
+}
+
+/** Name and Track only apply to "Create local branch", which needs a name. */
+function updateCheckoutDialog() {
+  const create = $<HTMLInputElement>("input[name=co][value=create]").checked;
+  $<HTMLInputElement>("#co-name").disabled = $<HTMLInputElement>("#co-track").disabled = !create;
+  $<HTMLButtonElement>("#co-ok").disabled = create && !$<HTMLInputElement>("#co-name").value.trim();
 }
 
 function updateRemoteButtons() {
@@ -741,6 +793,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const tr = document.querySelector<HTMLElement>("#files tr.selected");
     if (tr && selectedFile) selectFile(tr, selectedFile);
   });
+  $("#checkout-dialog").addEventListener("input", updateCheckoutDialog);
   $("#pull").addEventListener("click", pullCurrent);
   $("#push").addEventListener("click", pushCurrent);
   $("#stage").addEventListener("click", () => stageSelected("stage"));

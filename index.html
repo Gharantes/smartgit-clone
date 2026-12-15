@@ -73,6 +73,22 @@
         </div>
       </form>
     </dialog>
+    <dialog id="checkout-dialog" aria-labelledby="checkout-title">
+      <form method="dialog">
+        <strong id="checkout-title">Check out remote branch <span class="co-remote"></span></strong>
+        <label id="co-local-row"><input type="radio" name="co" value="local" /> Check out local branch '<span class="co-local"></span>'</label>
+        <label id="co-ff-row"><input type="radio" name="co" value="fastForward" /> Check out and fast-forward local branch '<span class="co-local"></span>'</label>
+        <label><input type="radio" name="co" value="create" /> Create local branch:</label>
+        <input id="co-name" aria-label="Local branch name" spellcheck="false" autocomplete="off" />
+        <label class="indent"><input type="checkbox" id="co-track" checked /> Track remote branch '<span class="co-remote"></span>'</label>
+        <label><input type="radio" name="co" value="detached" /> Don't create local branch (just work read-only)</label>
+        <p id="co-warning" role="status"></p>
+        <div class="actions">
+          <button value="ok" id="co-ok">Check Out</button>
+          <button value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="remote-dialog" aria-labelledby="remote-title">
       <form method="dialog">
         <label id="remote-title" for="remote-select">Push <span id="remote-branch"></span> to</label>

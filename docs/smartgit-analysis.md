@@ -128,6 +128,15 @@ and **Index vs. Working Tree**, so a file with staged and unstaged changes shows
 time. A separate "Show Changes" dialog asks which states to compare, and the Index Editor window
 shows HEAD, Index and Working Tree together. Which half Automatic picks was not checked.
 
+## Checking out a remote branch
+
+From the UI strings (`dlgSgCheckoutTarget`): checking out a remote branch opens a "Check out remote
+branch" dialog with these choices: check out the local branch of the same name, check it out and
+fast-forward it, create a local branch with a chosen name (optionally tracking the remote branch),
+or don't create a local branch ("just work read-only"). It warns when the local branch is behind
+or has diverged, and asks before overwriting an existing branch with the chosen name. Which choice
+is preselected was not checked.
+
 ## Open questions
 
 - Confirm whether SmartGit reads objects and packfiles in Java or only the index and refs.
