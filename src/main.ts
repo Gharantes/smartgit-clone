@@ -630,6 +630,15 @@ window.addEventListener("DOMContentLoaded", () => {
       selectCommit(next.dataset.sha);
     }
   });
+  $("#files tbody").addEventListener("keydown", (e) => {
+    const tr = (e.target as Element).closest("tr");
+    const next = e.key === "ArrowDown" ? tr?.nextElementSibling : e.key === "ArrowUp" ? tr?.previousElementSibling : null;
+    if (next instanceof HTMLElement) {
+      e.preventDefault();
+      next.focus();
+      next.click();
+    }
+  });
   $("#commit-message").addEventListener("input", updateCommitButton);
   $("#commit-form").addEventListener("submit", (e) => {
     e.preventDefault();
