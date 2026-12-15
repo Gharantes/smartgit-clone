@@ -59,6 +59,8 @@ fn git_both(repo: &str, args: &[&str], input: Option<&str>, ok: &[i32]) -> Resul
         .args(args)
         // Fail instead of waiting for a username/password nobody can type.
         .env("GIT_TERMINAL_PROMPT", "0")
+        // Keep the default message instead of opening an editor nobody can see.
+        .env("GIT_EDITOR", "true")
         .envs(askpass::env().iter().map(|(k, v)| (k, v)))
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
@@ -368,6 +370,31 @@ fn pull_merge_commit(repo: String) -> Result<Option<String>, String> {
     Ok(Some(out.trim().to_owned()).filter(|s| !s.is_empty()))
 }
 
+/// "rebasing" or "merging" while a rebase or merge waits for conflicts to be resolved, else empty.
+#[tauri::command(async)]
+fn repo_state(repo: String) -> Result<String, String> {
+    let dir = std::path::PathBuf::from(git(&repo, &["rev-parse", "--absolute-git-dir"], None)?.trim());
+    let state = if dir.join("rebase-merge").exists() || dir.join("rebase-apply").exists() {
+        "rebasing"
+    } else if dir.join("MERGE_HEAD").exists() {
+        "merging"
+    } else {
+        ""
+    };
+    Ok(state.into())
+}
+
+/// Continues the rebase or merge in progress, or aborts it when `abort`.
+#[tauri::command(async)]
+fn finish_operation(repo: String, abort: bool) -> Result<(), String> {
+    let op = match repo_state(repo.clone())?.as_str() {
+        "rebasing" => "rebase",
+        "merging" => "merge",
+        _ => return Err("No rebase or merge in progress".into()),
+    };
+    git(&repo, &[op, if abort { "--abort" } else { "--continue" }], None).map(drop)
+}
+
 /// Names of the configured remotes.
 #[tauri::command(async)]
 fn remotes(repo: String) -> Result<Vec<String>, String> {
@@ -428,14 +455,14 @@ pub fn run() {
             })?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, checkout_remote, ahead_behind, head_branch, pull_merge_commit, blocking_untracked, stash_untracked, commit_files, commit_diff, pull_command, push_command, remotes, askpass_answer])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, checkout_remote, ahead_behind, head_branch, pull_merge_commit, blocking_untracked, stash_untracked, commit_files, commit_diff, pull_command, push_command, remotes, repo_state, finish_operation, askpass_answer])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ahead_behind, blocking_untracked, head_branch, stash_untracked, branches, checkout_remote, commit, commit_diff, commit_files, create_branch, file_diff, pull, pull_merge_commit, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{ahead_behind, blocking_untracked, finish_operation, repo_state, head_branch, stash_untracked, branches, checkout_remote, commit, commit_diff, commit_files, create_branch, file_diff, pull, pull_merge_commit, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -813,6 +840,50 @@ mod tests {
 
         assert!(!result.unwrap_err().is_empty());
         assert_eq!(st, ["UU a.txt"]);
+    }
+
+    #[test]
+    fn conflicted_rebase_continues_and_conflicted_merge_aborts() {
+        let (up_dir, up, down_dir, down) = upstream_and_clone("finish-op");
+        std::fs::write(up_dir.join("a.txt"), "upstream\n").unwrap();
+        stage(up.clone(), vec!["a.txt".into()]).unwrap();
+        commit(up.clone(), "upstream".into()).unwrap();
+        std::fs::write(down_dir.join("a.txt"), "local\n").unwrap();
+        stage(down.clone(), vec!["a.txt".into()]).unwrap();
+        commit(down.clone(), "local".into()).unwrap();
+        let before = git(&down, &["rev-parse", "HEAD"], None).unwrap();
+
+        let idle = repo_state(down.clone()).unwrap();
+        pull(down.clone(), false).unwrap_err();
+        let rebasing = repo_state(down.clone()).unwrap();
+        let unresolved = finish_operation(down.clone(), false);
+        std::fs::write(down_dir.join("a.txt"), "both\n").unwrap();
+        stage(down.clone(), vec!["a.txt".into()]).unwrap();
+        let continued = finish_operation(down.clone(), false);
+        let after_rebase = repo_state(down.clone()).unwrap();
+        let subjects = git(&down, &["log", "--format=%s"], None).unwrap();
+
+        git(&down, &["reset", "-q", "--hard", before.trim()], None).unwrap();
+        pull(down.clone(), true).unwrap_err();
+        let merging = repo_state(down.clone()).unwrap();
+        let aborted = finish_operation(down.clone(), true);
+        let after_merge = repo_state(down.clone()).unwrap();
+        let a = std::fs::read_to_string(down_dir.join("a.txt")).unwrap();
+        let nothing = finish_operation(down.clone(), true);
+        std::fs::remove_dir_all(&up_dir).unwrap();
+        std::fs::remove_dir_all(&down_dir).unwrap();
+
+        assert_eq!(idle, "");
+        assert_eq!(rebasing, "rebasing");
+        assert!(unresolved.is_err());
+        continued.unwrap();
+        assert_eq!(after_rebase, "");
+        assert_eq!(subjects, "local\nupstream\nbase\n");
+        assert_eq!(merging, "merging");
+        aborted.unwrap();
+        assert_eq!(after_merge, "");
+        assert_eq!(a, "local\n");
+        assert!(nothing.is_err());
     }
 
     #[test]

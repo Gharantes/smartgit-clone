@@ -22,13 +22,20 @@
     <main class="layout">
       <nav id="repos" class="pane side" aria-label="Repositories"><h2>Repositories</h2></nav>
       <nav id="branches" class="pane side" aria-label="Branches"></nav>
-      <section class="pane commits-pane">
-        <table id="commits">
-          <thead>
-            <tr><th>Graph</th><th>Message</th><th>Author</th><th>Date</th></tr>
-          </thead>
-          <tbody></tbody>
-        </table>
+      <section class="commits-pane">
+        <div id="op-bar" role="status" hidden>
+          <span id="op-text"></span>
+          <button type="button" id="op-continue">Continue</button>
+          <button type="button" id="op-abort">Abort</button>
+        </div>
+        <div class="pane">
+          <table id="commits">
+            <thead>
+              <tr><th>Graph</th><th>Message</th><th>Author</th><th>Date</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
       </section>
       <section id="files" class="side" aria-label="Files">
         <div class="pane">
@@ -129,6 +136,17 @@
         <div class="actions">
           <button value="push">Push</button>
           <button value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="op-dialog" aria-labelledby="op-title">
+      <form method="dialog">
+        <strong id="op-title"></strong>
+        <p id="op-message"></p>
+        <label id="op-dont-ask-label"><input type="checkbox" id="op-dont-ask" /> Don't show again</label>
+        <div class="actions">
+          <button value="ok" id="op-ok"></button>
+          <button value="cancel" id="op-cancel">Cancel</button>
         </div>
       </form>
     </dialog>

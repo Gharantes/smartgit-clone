@@ -36,6 +36,8 @@ const WORKTREE = "worktree";
 let branchList: Branch[] = [];
 /** True while a pull or push runs. */
 let busy = false;
+/** "rebasing" or "merging" while git waits for conflicts to be resolved, else empty. */
+let opState = "";
 
 function setStatus(text: string) {
   const status = $("#status");
@@ -193,6 +195,7 @@ function updateCheckoutDialog() {
 
 function updateRemoteButtons() {
   $<HTMLButtonElement>("#pull").disabled = $<HTMLButtonElement>("#push").disabled = busy || !repo;
+  $<HTMLButtonElement>("#op-continue").disabled = $<HTMLButtonElement>("#op-abort").disabled = busy;
 }
 
 /** Runs a pull or push with Pull/Push disabled, then refreshes and shows the result or git's error. */
@@ -298,6 +301,64 @@ async function confirmPush(branch: string, remote: string): Promise<boolean> {
     try { localStorage.setItem("confirmPush", "no"); } catch {}
   }
   return ok;
+}
+
+/** Shows the rebase or merge bar above the log while one waits for conflicts to be resolved. */
+function renderOpBar(state: string) {
+  opState = state;
+  $("#op-bar").hidden = !state;
+  $("#op-text").textContent = `Your working tree is in '${state}' state.`;
+}
+
+/** Asks with the shared rebase/merge dialog; true for the OK button. With `dontAsk`, offers "Don't show again"
+ * and remembers it under that key. Without `ok`, only shows the message. */
+async function askOp(title: string, message: string, ok: string | null, dontAsk?: string): Promise<boolean> {
+  try {
+    if (dontAsk && localStorage.getItem(dontAsk) === "no") return true;
+  } catch {}
+  const dialog = $<HTMLDialogElement>("#op-dialog");
+  $("#op-title").textContent = title;
+  $("#op-message").textContent = message;
+  $("#op-dont-ask-label").hidden = !dontAsk;
+  $<HTMLInputElement>("#op-dont-ask").checked = false;
+  $("#op-ok").textContent = ok ?? "OK";
+  $("#op-cancel").hidden = !ok;
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+  const yes = dialog.returnValue === "ok";
+  if (yes && dontAsk && $<HTMLInputElement>("#op-dont-ask").checked) {
+    try { localStorage.setItem(dontAsk, "no"); } catch {}
+  }
+  return yes && !!ok;
+}
+
+/** Continues or aborts the rebase or merge, after SmartGit's confirmation. */
+async function finishOp(abort: boolean) {
+  const op = opState === "rebasing" ? "rebase" : "merge";
+  const Op = op === "rebase" ? "Rebase" : "Merge";
+  if (abort) {
+    const ok = op === "rebase"
+      ? await askOp("Do you want to abort the rebasing?",
+          "Your working tree is in 'rebasing' state. You may abort rebasing.\n\nAborting will clean any local modification (by invoking 'git rebase --abort')!",
+          "Abort Rebase")
+      : await askOp("Do you want to abort the current merge?",
+          "Your working tree is in 'merging' state. You may abort it to get out of this state and freshly start over with the merge afterwards.\n\nAborting will try to reconstruct the pre-merge state (by invoking 'git merge --abort')!",
+          "Abort Merge");
+    if (!ok) return;
+  } else {
+    if (files.some((f) => describe(f).state === "Conflict")) {
+      await askOp(`Can't continue ${op} with conflicts.`, `Please resolve all conflicts before continuing the ${op}.`, null);
+      return;
+    }
+    const ok = await askOp(`Do you want to continue the ${op}?`,
+      `Continue the ${op} operation after having resolved all conflicts.`, `Continue ${Op}`, `confirmContinue${Op}`);
+    if (!ok) return;
+  }
+  remoteOp(abort ? `Aborting ${op}…` : `Continuing ${op}…`, async () => {
+    await invoke("finish_operation", { repo, abort });
+    return abort ? `${Op} aborted` : `${Op} continued`;
+  });
 }
 
 /** Remote part of a remote branch name like `origin/dev`, using the longest matching remote. */
@@ -654,14 +715,16 @@ async function refresh(): Promise<Commit[] | undefined> {
   if (!repo) return;
   const current = repo;
   try {
-    const [branches, commits, status] = await Promise.all([
+    const [branches, commits, status, state] = await Promise.all([
       invoke<Branch[]>("branches", { repo: current }),
       invoke<Commit[]>("log", { repo: current }),
       invoke<FileStatus[]>("status", { repo: current }),
+      invoke<string>("repo_state", { repo: current }),
     ]);
     if (current !== repo) return; // another repo was opened meanwhile
     files = status;
     branchList = branches;
+    renderOpBar(state);
     updateCommitButton();
     renderBranches(branches);
     renderRepos();
@@ -887,6 +950,8 @@ window.addEventListener("DOMContentLoaded", () => {
   $("#checkout-dialog").addEventListener("input", updateCheckoutDialog);
   $("#pull").addEventListener("click", pullCurrent);
   $("#push").addEventListener("click", pushCurrent);
+  $("#op-continue").addEventListener("click", () => finishOp(false));
+  $("#op-abort").addEventListener("click", () => finishOp(true));
   $("#stage").addEventListener("click", () => stageSelected("stage"));
   $("#unstage").addEventListener("click", () => stageSelected("unstage"));
   $("#open-form").addEventListener("submit", (e) => {

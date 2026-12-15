@@ -85,7 +85,11 @@ body {
 
 #repos { grid-area: repos; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 #branches { grid-area: branches; border-right: 1px solid var(--border); }
-.commits-pane { grid-area: graph; }
+.commits-pane { grid-area: graph; display: flex; flex-direction: column; min-height: 0; }
+.commits-pane .pane { flex: 1; }
+#op-bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: var(--bg-alt); border-bottom: 1px solid var(--border); }
+#op-bar[hidden] { display: none; }
+#op-text { flex: 1; }
 #files {
   grid-area: files;
   border-left: 1px solid var(--border);
@@ -176,6 +180,7 @@ dialog {
 
 dialog form { display: flex; flex-direction: column; gap: 8px; min-width: 320px; }
 dialog input, dialog select { font: inherit; padding: 4px 6px; }
+#op-message { white-space: pre-line; max-width: 480px; }
 dialog .actions { display: flex; gap: 8px; justify-content: flex-end; }
 dialog .indent, #co-name { margin-left: 24px; }
 #co-warning { margin: 0; color: var(--del); }
