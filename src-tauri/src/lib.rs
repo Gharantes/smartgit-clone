@@ -22,6 +22,8 @@ struct Branch {
     sha: String,
     /// The branch HEAD points to.
     current: bool,
+    /// Tracked remote branch (`origin/dev`), empty if none.
+    upstream: String,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -76,7 +78,7 @@ fn open_repo(path: String) -> Result<String, String> {
 
 #[tauri::command(async)]
 fn branches(repo: String) -> Result<Vec<Branch>, String> {
-    let fmt = "--format=%(refname)%00%(refname:short)%00%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%00%(HEAD)";
+    let fmt = "--format=%(refname)%00%(refname:short)%00%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%00%(HEAD)%00%(upstream:short)";
     let out = git(&repo, &["for-each-ref", fmt, "refs/heads", "refs/remotes", "refs/tags"], None)?;
     Ok(out
         .lines()
@@ -86,8 +88,9 @@ fn branches(repo: String) -> Result<Vec<Branch>, String> {
             let name = f.next()?.to_owned();
             let sha = f.next()?.to_owned();
             let current = f.next()? == "*";
+            let upstream = f.next()?.to_owned();
             let kind = full.split('/').nth(1)?.to_owned();
-            (!full.ends_with("/HEAD")).then_some(Branch { name, kind, sha, current })
+            (!full.ends_with("/HEAD")).then_some(Branch { name, kind, sha, current, upstream })
         })
         .collect())
 }
@@ -237,19 +240,36 @@ fn pull(repo: String) -> Result<String, String> {
     git(&repo, &["pull", "--all", "--autostash"], None)
 }
 
+/// Names of the configured remotes.
+#[tauri::command(async)]
+fn remotes(repo: String) -> Result<Vec<String>, String> {
+    Ok(git(&repo, &["remote"], None)?.lines().map(str::to_owned).collect())
+}
+
+/// Pushes the current branch to its upstream; with `remote`, pushes it there under the same
+/// name and makes that its upstream.
+#[tauri::command(async)]
+fn push(repo: String, remote: Option<String>) -> Result<(), String> {
+    match remote {
+        Some(remote) => git(&repo, &["push", "-u", "--end-of-options", &remote, "HEAD"], None),
+        None => git(&repo, &["push"], None),
+    }
+    .map(drop)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch, pull])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch, pull, push, remotes])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{branches, commit, create_branch, file_diff, pull, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{branches, commit, create_branch, file_diff, pull, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -510,6 +530,60 @@ mod tests {
 
         assert!(!result.unwrap_err().is_empty());
         assert_eq!(st, ["UU a.txt"]);
+    }
+
+    #[test]
+    fn push_to_upstream_new_branch_and_rejected() {
+        let (up_dir, up) = temp_repo("push-up");
+        std::fs::write(up_dir.join("a.txt"), "one\n").unwrap();
+        stage(up.clone(), vec!["a.txt".into()]).unwrap();
+        commit(up.clone(), "base".into()).unwrap();
+        let bare = format!("{up}-bare");
+        let (me_dir, me) = temp_repo("push-me");
+        let (other_dir, other) = temp_repo("push-other");
+        let _ = std::fs::remove_dir_all(&bare);
+        git(&up, &["clone", "-q", "--bare", &up, &bare], None).unwrap();
+        for (dir, repo) in [(&me_dir, &me), (&other_dir, &other)] {
+            std::fs::remove_dir_all(dir).unwrap();
+            git(&up, &["clone", "-q", &bare, repo], None).unwrap();
+            for (k, v) in [("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false")] {
+                git(repo, &["config", k, v], None).unwrap();
+            }
+        }
+        let edit = |dir: &PathBuf, repo: &str, text: &str| {
+            std::fs::write(dir.join("a.txt"), text).unwrap();
+            stage(repo.into(), vec!["a.txt".into()]).unwrap();
+            commit(repo.into(), text.into()).unwrap();
+        };
+
+        edit(&me_dir, &me, "mine\n");
+        let to_upstream = push(me.clone(), None);
+        create_branch(me.clone(), "feat".into(), "HEAD".into(), true).unwrap();
+        edit(&me_dir, &me, "feat\n");
+        let no_upstream = push(me.clone(), None);
+        let new_branch = push(me.clone(), Some("origin".into()));
+        let feat_upstream = branches(me.clone()).unwrap().into_iter().find(|b| b.name == "feat").unwrap().upstream;
+        pull(other.clone()).unwrap();
+        edit(&other_dir, &other, "theirs\n");
+        let theirs = push(other.clone(), None);
+        switch_branch(me.clone(), "main".into(), false).or_else(|_| switch_branch(me.clone(), "master".into(), false)).unwrap();
+        edit(&me_dir, &me, "mine again\n");
+        let rejected = push(me.clone(), None);
+        let remote_list = remotes(me.clone());
+        let bare_heads = git(&bare, &["for-each-ref", "--format=%(refname:short) %(subject)", "refs/heads"], None);
+        for dir in [&up_dir, &me_dir, &other_dir] {
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+        std::fs::remove_dir_all(&bare).unwrap();
+
+        to_upstream.unwrap();
+        assert!(!no_upstream.unwrap_err().is_empty());
+        new_branch.unwrap();
+        assert_eq!(feat_upstream, "origin/feat");
+        theirs.unwrap();
+        assert!(!rejected.unwrap_err().is_empty());
+        assert_eq!(remote_list.unwrap(), ["origin"]);
+        assert!(bare_heads.unwrap().contains("feat feat"));
     }
 
     #[test]
