@@ -215,8 +215,12 @@ function nextPrompt() {
   dialog.showModal();
 }
 
-/** Shows a right-click menu at (x, y); it closes on the next click or Escape. */
-function showMenu(x: number, y: number, items: [string, () => void][]) {
+/** Element the open menu belongs to; Escape puts focus back on it. */
+let menuOpener: HTMLElement | null = null;
+
+/** Shows a right-click menu for `anchor`: at the mouse, or below `anchor` when opened from the
+ * keyboard (Menu key, Shift+F10). Arrow keys move in it; a click elsewhere, Escape or Tab close it. */
+function showMenu(e: MouseEvent, anchor: HTMLElement, items: [string, () => void][]) {
   const menu = $("#menu");
   menu.replaceChildren(
     ...items.map(([label, run]) => {
@@ -229,8 +233,11 @@ function showMenu(x: number, y: number, items: [string, () => void][]) {
       return b;
     }),
   );
-  menu.style.left = `${x}px`;
-  menu.style.top = `${y}px`;
+  const r = anchor.getBoundingClientRect();
+  const atMouse = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  menu.style.left = `${atMouse ? e.clientX : r.left + 16}px`;
+  menu.style.top = `${atMouse ? e.clientY : r.bottom}px`;
+  menuOpener = anchor;
   menu.hidden = false;
   menu.querySelector("button")?.focus();
 }
@@ -564,7 +571,7 @@ function renderRepos() {
     );
     btn.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      showMenu(e.clientX, e.clientY, [["Remove from list", () => saveRepos(loadRepos().filter((p) => p !== path))]]);
+      showMenu(e, btn, [["Remove from list", () => saveRepos(loadRepos().filter((p) => p !== path))]]);
     });
     const li = el("li");
     li.append(btn);
@@ -650,19 +657,32 @@ window.addEventListener("DOMContentLoaded", () => {
     if (tr) selectCommit(tr.dataset.sha!);
   });
   rows.addEventListener("contextmenu", (e) => {
-    const sha = (e.target as Element).closest<HTMLElement>("tr[data-sha]")?.dataset.sha;
-    if (!sha || sha === WORKTREE) return;
+    const tr = (e.target as Element).closest<HTMLElement>("tr[data-sha]");
+    const sha = tr?.dataset.sha;
+    if (!tr || !sha || sha === WORKTREE) return;
     e.preventDefault();
     selectCommit(sha);
-    showMenu(e.clientX, e.clientY, [["New branch…", () => openBranchDialog(sha)]]);
+    showMenu(e, tr, [["New branch…", () => openBranchDialog(sha)]]);
   });
   const menu = $("#menu");
   document.addEventListener("pointerdown", (e) => {
     if (!menu.contains(e.target as Node)) menu.hidden = true;
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") menu.hidden = true;
+    if (e.key !== "Escape" || menu.hidden) return;
+    menu.hidden = true;
+    menuOpener?.focus();
   });
+  menu.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") menu.hidden = true;
+    const items = [...menu.querySelectorAll<HTMLElement>("button")];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const next = ({ ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 } as Record<string, number>)[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    items[(next + items.length) % items.length].focus();
+  });
+
   const dialog = $<HTMLDialogElement>("#branch-dialog");
   $("#branch-cancel").addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => {
