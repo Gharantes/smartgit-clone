@@ -230,19 +230,26 @@ fn head_branch(repo: String) -> Result<String, String> {
     Ok(git(&repo, &["branch", "--show-current"], None)?.trim().to_owned())
 }
 
+/// Pulls like SmartGit: fetch all remotes, then merge or rebase as git config says
+/// (`pull.rebase`), stashing local changes around it. Returns git's output.
+#[tauri::command(async)]
+fn pull(repo: String) -> Result<String, String> {
+    git(&repo, &["pull", "--all", "--autostash"], None)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, head_branch, pull])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{branches, commit, create_branch, file_diff, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{branches, commit, create_branch, file_diff, pull, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -444,6 +451,65 @@ mod tests {
         assert_eq!(still_on.trim(), "other");
         assert_eq!(content, "local edit\n");
         assert_eq!(stashes, "");
+    }
+
+    /// Upstream repo with one commit, and a clone of it set to rebase on pull.
+    fn upstream_and_clone(tag: &str) -> (PathBuf, String, PathBuf, String) {
+        let (up_dir, up) = temp_repo(&format!("{tag}-up"));
+        std::fs::write(up_dir.join("a.txt"), "one\n").unwrap();
+        std::fs::write(up_dir.join("b.txt"), "b\n").unwrap();
+        stage(up.clone(), vec!["a.txt".into(), "b.txt".into()]).unwrap();
+        commit(up.clone(), "base".into()).unwrap();
+        let (down_dir, down) = temp_repo(&format!("{tag}-down"));
+        std::fs::remove_dir_all(&down_dir).unwrap();
+        git(&up, &["clone", "-q", &up, &down], None).unwrap();
+        for (k, v) in [("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"), ("pull.rebase", "true")] {
+            git(&down, &["config", k, v], None).unwrap();
+        }
+        (up_dir, up, down_dir, down)
+    }
+
+    #[test]
+    fn pull_rebases_and_keeps_local_changes() {
+        let (up_dir, up, down_dir, down) = upstream_and_clone("pull");
+        std::fs::write(up_dir.join("a.txt"), "one\ntwo\n").unwrap();
+        stage(up.clone(), vec!["a.txt".into()]).unwrap();
+        commit(up.clone(), "upstream".into()).unwrap();
+        std::fs::write(down_dir.join("b.txt"), "b2\n").unwrap();
+        stage(down.clone(), vec!["b.txt".into()]).unwrap();
+        commit(down.clone(), "local".into()).unwrap();
+        std::fs::write(down_dir.join("b.txt"), "b3 uncommitted\n").unwrap();
+
+        let result = pull(down.clone());
+        let subjects = git(&down, &["log", "--format=%s"], None).unwrap();
+        let b = std::fs::read_to_string(down_dir.join("b.txt")).unwrap();
+        let st = states(&down);
+        std::fs::remove_dir_all(&up_dir).unwrap();
+        std::fs::remove_dir_all(&down_dir).unwrap();
+
+        result.unwrap();
+        assert_eq!(subjects, "local\nupstream\nbase\n");
+        assert_eq!(b, "b3 uncommitted\n");
+        assert_eq!(st, [".M b.txt"]);
+    }
+
+    #[test]
+    fn pull_conflict_is_reported_and_shows_in_status() {
+        let (up_dir, up, down_dir, down) = upstream_and_clone("pull-conflict");
+        std::fs::write(up_dir.join("a.txt"), "upstream\n").unwrap();
+        stage(up.clone(), vec!["a.txt".into()]).unwrap();
+        commit(up.clone(), "upstream".into()).unwrap();
+        std::fs::write(down_dir.join("a.txt"), "local\n").unwrap();
+        stage(down.clone(), vec!["a.txt".into()]).unwrap();
+        commit(down.clone(), "local".into()).unwrap();
+
+        let result = pull(down.clone());
+        let st = states(&down);
+        std::fs::remove_dir_all(&up_dir).unwrap();
+        std::fs::remove_dir_all(&down_dir).unwrap();
+
+        assert!(!result.unwrap_err().is_empty());
+        assert_eq!(st, ["UU a.txt"]);
     }
 
     #[test]

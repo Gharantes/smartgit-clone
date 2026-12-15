@@ -73,7 +73,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 
 ### 7. Pull and push (~4 h, +1 day for 7.4)
 
-- [ ] **7.1** Command `pull(repo)` → `git pull --all --autostash`: what SmartGit's Pull does (D4, see "Pull and push" in docs/smartgit-analysis.md). Merge or rebase comes from git config (`pull.rebase = true` here). Conflicts: report them and show the conflicted files in the working tree; resolving them is out of scope. (1 h)
+- [x] **7.1** Command `pull(repo)` → `git pull --all --autostash`: what SmartGit's Pull does (D4, see "Pull and push" in docs/smartgit-analysis.md). Merge or rebase comes from git config (`pull.rebase = true` here). Conflicts: report them and show the conflicted files in the working tree; resolving them is out of scope. (1 h)
 - [ ] **7.2** Command `push(repo)` → `git push --porcelain --progress` like SmartGit; branch without upstream → `git push -u origin <branch>` (ask first if there is more than one remote). No force push. (1 h)
 - [ ] **7.3** Pull/Push toolbar buttons, busy state, git's output in the status bar, refresh at the end. Show ahead/behind counts on the current branch. (2 h)
 - [ ] **7.4** HTTPS password prompts in the UI: a `GIT_ASKPASS` helper that calls back into the app. Without it, SSH keys and already configured credential helpers work; plain passwords fail with a clear error. (1 day)
@@ -108,6 +108,8 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.16** Pull with rebase when unpushed commits include a merge commit: SmartGit asks whether to merge instead. (30 min)
 - [ ] **9.17** Pull blocked by untracked files: SmartGit offers to stash them too and retry. (30 min)
 - [ ] **9.18** Push like SmartGit: ask "Push branch X?" first, and when the push is not a fast-forward offer a force push with `--force-with-lease`. Decide if wanted. (1 h)
+- [ ] **9.19** After a pull that stops on conflicts the repo is mid-rebase (or mid-merge), and the app does not say so: show that state, with Abort and Continue. (1.5 h)
+- [ ] **9.20** An SSH key with a passphrase and no agent: when the app is started from a terminal, ssh asks for the passphrase on that terminal and the pull waits. Same fix as 7.4. (with 7.4)
 
 ## Suggested order
 
