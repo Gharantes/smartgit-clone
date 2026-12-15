@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import { layout, parentLanes, type GraphRow } from "./graph.ts";
+import { layout, parentLanes, type GraphCommit, type GraphRow } from "./graph.ts";
 import { describe, type FileStatus } from "./status.ts";
 import { parseDiff, sideBySide, type DiffLine } from "./diff.ts";
 
@@ -46,7 +46,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 }
 
 /** Draws one row of the commit graph as an SVG. */
-function graphCell(c: Commit, row: GraphRow, width: number): SVGSVGElement {
+function graphCell(c: GraphCommit, row: GraphRow, width: number): SVGSVGElement {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("width", String(width));
@@ -77,20 +77,6 @@ function graphCell(c: Commit, row: GraphRow, width: number): SVGSVGElement {
   return svg;
 }
 
-/** Draws the working tree row's dot in HEAD's lane. */
-function worktreeCell(lane: number, width: number): SVGSVGElement {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("width", String(width));
-  svg.setAttribute("height", String(ROW_H));
-  const dot = document.createElementNS(ns, "circle");
-  dot.setAttribute("cx", String(lane * LANE_W + LANE_W / 2));
-  dot.setAttribute("cy", String(ROW_H / 2));
-  dot.setAttribute("r", "4");
-  dot.setAttribute("fill", "#d29922");
-  svg.append(dot);
-  return svg;
-}
 
 function renderBranches(branches: Branch[]) {
   const nav = $("#branches");
@@ -244,8 +230,8 @@ function showMenu(x: number, y: number, items: [string, () => void][]) {
   menu.querySelector("button")?.focus();
 }
 
-/** Log on screen and its graph layout, so an unchanged log is not redrawn. */
-let drawn: { commits: Commit[]; rows: GraphRow[]; width: number } | null = null;
+/** Log on screen and its graph layout (row 0 is the Working Tree when shown), so an unchanged log is not redrawn. */
+let drawn: { commits: Commit[]; worktree: GraphCommit | null; rows: GraphRow[]; width: number } | null = null;
 
 const sameLog = (a: Commit[], b: Commit[]) =>
   a.length === b.length && a.every((c, i) => c.sha === b[i].sha && c.refs.join() === b[i].refs.join());
@@ -253,23 +239,27 @@ const sameLog = (a: Commit[], b: Commit[]) =>
 /** Draws the log; if it is unchanged since the last draw, only the Working Tree row is redrawn. */
 function renderCommits(commits: Commit[], files: FileStatus[]) {
   const tbody = $("#commits tbody");
-  if (drawn && sameLog(drawn.commits, commits)) {
-    tbody.querySelector("tr.worktree")?.remove();
-    tbody.prepend(...worktreeRow(commits, drawn.rows, files, drawn.width));
+  // The Working Tree is drawn as a commit whose parent is HEAD, so its line runs down to HEAD.
+  const head = commits.find(isHead);
+  const worktree = files.length ? { sha: WORKTREE, parents: head ? [head.sha] : [] } : null;
+  if (drawn && !drawn.worktree === !worktree && sameLog(drawn.commits, commits)) {
+    if (worktree) tbody.querySelector("tr.worktree")!.replaceWith(worktreeRow(worktree, drawn.rows[0], files, drawn.width));
     return;
   }
-  const rows = layout(commits);
+  const all = worktree ? [worktree, ...commits] : commits;
+  const rows = layout(all);
   const lanes = Math.max(1, ...rows.map((r) => Math.max(r.before.length, r.after.length, r.lane + 1)));
   const width = Math.min(lanes, 20) * LANE_W;
-  drawn = { commits, rows, width };
+  drawn = { commits, worktree, rows, width };
+  const commitRows = worktree ? rows.slice(1) : rows;
   tbody.replaceChildren(
-    ...worktreeRow(commits, rows, files, width),
+    ...(worktree ? [worktreeRow(worktree, rows[0], files, width)] : []),
     ...commits.map((c, i) => {
       const tr = el("tr");
       tr.dataset.sha = c.sha;
       tr.tabIndex = 0;
       const graph = el("td", "graph");
-      graph.append(graphCell(c, rows[i], width));
+      graph.append(graphCell(c, commitRows[i], width));
       const msg = el("td", "subject");
       for (const r of c.refs) msg.append(el("span", r.startsWith("tag: ") ? "badge tag" : "badge", r));
       msg.append(c.subject);
@@ -281,17 +271,17 @@ function renderCommits(commits: Commit[], files: FileStatus[]) {
 
 const isHead = (c: Commit) => c.refs.some((r) => r === "HEAD" || r.startsWith("HEAD -> "));
 
-/** "Working Tree (N changed)" row above the commits; none when the tree is clean. */
-function worktreeRow(commits: Commit[], rows: GraphRow[], files: FileStatus[], width: number): HTMLElement[] {
-  if (!files.length) return [];
-  const head = commits.findIndex(isHead);
+/** "Working Tree (N changed)" row above the commits, with a yellow dot. */
+function worktreeRow(worktree: GraphCommit, row: GraphRow, files: FileStatus[], width: number): HTMLElement {
   const tr = el("tr", "worktree");
   tr.dataset.sha = WORKTREE;
   tr.tabIndex = 0;
   const graph = el("td", "graph");
-  graph.append(worktreeCell(head < 0 ? 0 : rows[head].lane, width));
+  const svg = graphCell(worktree, row, width);
+  svg.querySelector("circle")!.setAttribute("fill", "#d29922");
+  graph.append(svg);
   tr.append(graph, el("td", "subject", `Working Tree (${files.length} changed)`), el("td"), el("td"));
-  return [tr];
+  return tr;
 }
 
 function markSelected(sha: string, scroll = false) {
