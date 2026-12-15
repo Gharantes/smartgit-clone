@@ -39,7 +39,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 
 - [x] **2.1** Keep a list of repo paths in `localStorage` (today only `lastRepo` is saved). Add with the path box, remove from a context menu. (45 min)
 - [x] **2.2** Show each repo's current branch next to its name: new command `head_branch(repo)` using `git branch --show-current`. (30 min)
-- [ ] **2.3** Click a repo to open it; highlight the open one. (15 min)
+- [x] **2.3** Click a repo to open it; highlight the open one. (15 min)
 - [ ] **2.4** Folder picker (only if D1 says so). (30 min)
 
 ### 3. Working tree status (~3 h)
@@ -104,6 +104,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.12** Hook output (e.g. `pre-commit`) is shown only when the commit fails; on success git's stderr is dropped. (20 min)
 - [ ] **9.13** The commit right-click menu needs a mouse: open it with the Menu key / Shift+F10 too, and move in it with the arrow keys. (30 min)
 - [ ] **9.14** Double-clicking `origin/dev` when a local `dev` already exists fails with git's "already exists" error. Check what SmartGit does (rea, task 8) and match, e.g. offer to switch to the local `dev`. (30 min)
+- [ ] **9.15** A commit message typed in one repo stays in the box after opening another repo, so it could be committed there by mistake. Decide: keep one draft per repo, or clear it on switch. (20 min)
 
 ## Suggested order
 

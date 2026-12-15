@@ -350,8 +350,10 @@ const repoName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? 
 function renderRepos() {
   const ul = el("ul");
   for (const path of loadRepos().sort((a, b) => repoName(a).localeCompare(repoName(b)))) {
-    const btn = el("button", "ref", repoName(path));
+    const btn = el("button", path === repo ? "ref current" : "ref", repoName(path));
     btn.title = path;
+    if (path === repo) btn.setAttribute("aria-current", "true");
+    btn.addEventListener("click", () => path !== repo && openRepo(path));
     invoke<string>("head_branch", { repo: path }).then(
       (branch) => branch && btn.append(el("span", "branch", ` (${branch})`)),
       () => {}, // a moved or deleted repo just shows no branch
@@ -380,6 +382,7 @@ async function openRepo(path: string) {
   $<HTMLInputElement>("#repo-path").value = repo;
   try { localStorage.setItem("lastRepo", repo); } catch {}
   if (!loadRepos().includes(repo)) saveRepos([...loadRepos(), repo]);
+  else renderRepos();
   await refresh();
 }
 
