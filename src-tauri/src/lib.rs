@@ -49,6 +49,11 @@ fn git(repo: &str, args: &[&str], input: Option<&str>) -> Result<String, String>
 
 /// Like `git`, but any exit code in `ok` counts as success.
 fn git_exit_ok(repo: &str, args: &[&str], input: Option<&str>, ok: &[i32]) -> Result<String, String> {
+    git_both(repo, args, input, ok).map(|(stdout, _)| stdout)
+}
+
+/// Like `git_exit_ok`, but success returns stderr too (hook output, warnings).
+fn git_both(repo: &str, args: &[&str], input: Option<&str>, ok: &[i32]) -> Result<(String, String), String> {
     let mut child = Command::new("git")
         .args(["-C", repo, "-c", "core.quotepath=off", "--no-pager"])
         .args(args)
@@ -69,7 +74,7 @@ fn git_exit_ok(repo: &str, args: &[&str], input: Option<&str>, ok: &[i32]) -> Re
     })
     .map_err(|e| format!("could not run git: {e}"))?;
     if out.status.code().is_some_and(|c| ok.contains(&c)) {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        Ok((String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).trim().to_owned()))
     } else {
         // Some failures, like `commit` with nothing staged, explain themselves on stdout.
         let err = if out.stderr.is_empty() { &out.stdout } else { &out.stderr };
@@ -250,10 +255,11 @@ fn unstage(repo: String, paths: Vec<String>) -> Result<(), String> {
     git(&repo, &args, None).map(drop)
 }
 
-/// Commits the staged changes with `message`; returns git's summary.
+/// Commits the staged changes with `message`; returns git's summary and what hooks or git
+/// printed on stderr.
 #[tauri::command(async)]
-fn commit(repo: String, message: String) -> Result<String, String> {
-    git(&repo, &["commit", "-F", "-"], Some(&message))
+fn commit(repo: String, message: String) -> Result<(String, String), String> {
+    git_both(&repo, &["commit", "-F", "-"], Some(&message), &[0])
 }
 
 /// Creates branch `name` at `start` (a commit or ref); with `checkout`, also switches to it.
@@ -466,11 +472,18 @@ mod tests {
         let nothing = commit(repo.clone(), "x".into());
         stage(repo.clone(), vec!["a.txt".into()]).unwrap();
         let message = "Subject with \"quotes\" and $HOME\n\nBody line";
+        let hook = dir.join(".git/hooks/pre-commit");
+        std::fs::write(&hook, "#!/bin/sh\necho hook says hi >&2\n").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let done = commit(repo.clone(), message.into());
         let logged = git(&repo, &["log", "-1", "--format=%B"], None);
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(!nothing.unwrap_err().is_empty(), "error must explain itself");
-        assert!(done.unwrap().contains("Subject with"));
+        let (summary, output) = done.unwrap();
+        assert!(summary.contains("Subject with"));
+        #[cfg(unix)]
+        assert_eq!(output, "hook says hi");
         assert_eq!(logged.unwrap().trim_end(), message);
     }
 

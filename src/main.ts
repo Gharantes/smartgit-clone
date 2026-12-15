@@ -355,11 +355,12 @@ async function commitStaged() {
   const box = $<HTMLTextAreaElement>("#commit-message");
   $<HTMLButtonElement>("#commit").disabled = true;
   try {
-    const summary = await invoke<string>("commit", { repo, message: box.value });
+    const [summary, output] = await invoke<[string, string]>("commit", { repo, message: box.value });
     box.value = "";
     const head = (await refresh())?.find(isHead);
     if (head) selectCommit(head.sha, true);
-    setStatus(summary.split("\n")[0]);
+    // Hook output and git warnings follow the summary; the status bar shows all of it on hover.
+    setStatus(summary.split("\n")[0] + (output ? ` — ${output}` : ""));
   } catch (e) {
     setStatus(String(e));
   }
