@@ -12,5 +12,6 @@ Requires Rust, Node 24+, pnpm, `git`, and the [Tauri system dependencies](https:
 ```sh
 pnpm install
 pnpm tauri dev   # run the app
-pnpm test        # graph layout tests
+pnpm test        # UI tests: graph layout, file status, diff parsing
+(cd src-tauri && cargo test)   # backend tests: git commands on temporary repos
 ```
