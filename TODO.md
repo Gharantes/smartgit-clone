@@ -66,7 +66,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 ### 6. Branches (~3 h)
 
 - [x] **6.1** Mark the current branch in the sidebar: add `%(HEAD)` to the existing `for-each-ref` format. Also show `HEAD → branch` on the commit row. (30 min)
-- [ ] **6.2** Command `create_branch(repo, name, start, checkout)` → `git branch` or `git switch -c`. Check the name with `git check-ref-format --branch` first. (45 min)
+- [x] **6.2** Command `create_branch(repo, name, start, checkout)` → `git branch` or `git switch -c`. Check the name with `git check-ref-format --branch` first. (45 min)
 - [ ] **6.3** UI: "New branch" from the sidebar (start at HEAD) and from a commit's context menu (start at that commit). (45 min)
 - [ ] **6.4** Command `switch_branch(repo, name)` → `git switch <name>`; for a remote branch `git switch --track <remote>/<name>`. Double-click a branch to switch. (45 min)
 - [ ] **6.5** Local changes that block the switch: show git's message as is. No auto-stash. (15 min)

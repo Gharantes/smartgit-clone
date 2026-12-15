@@ -200,18 +200,31 @@ fn commit(repo: String, message: String) -> Result<String, String> {
     git(&repo, &["commit", "-F", "-"], Some(&message))
 }
 
+/// Creates branch `name` at `start` (a commit or ref); with `checkout`, also switches to it.
+/// Git itself rejects invalid names, with its own message.
+#[tauri::command(async)]
+fn create_branch(repo: String, name: String, start: String, checkout: bool) -> Result<(), String> {
+    // --end-of-options: a name like `-d` is never read as an option.
+    let args: &[&str] = if checkout {
+        &["switch", "-c", &name, "--end-of-options", &start]
+    } else {
+        &["branch", "--end-of-options", &name, &start]
+    };
+    git(&repo, args, None).map(drop)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{branches, commit, file_diff, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{branches, commit, create_branch, file_diff, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -338,6 +351,32 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         let current: Vec<_> = list.unwrap().into_iter().filter(|b| b.current).map(|b| (b.kind, b.name)).collect();
         assert_eq!(current, [("heads".to_owned(), "feature".to_owned())]);
+    }
+
+    #[test]
+    fn create_branch_with_and_without_checkout() {
+        let (dir, repo) = temp_repo("create-branch");
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        stage(repo.clone(), vec!["a.txt".into()]).unwrap();
+        commit(repo.clone(), "base".into()).unwrap();
+        let first = git(&repo, &["rev-parse", "HEAD"], None).unwrap().trim().to_owned();
+        let start = git(&repo, &["branch", "--show-current"], None).unwrap().trim().to_owned();
+
+        create_branch(repo.clone(), "feat".into(), "HEAD".into(), false).unwrap();
+        create_branch(repo.clone(), "feat2".into(), first, true).unwrap();
+        let bad_name = create_branch(repo.clone(), "bad name".into(), "HEAD".into(), false);
+        // Without --end-of-options this would run `git branch -d feat` and delete feat.
+        let option_like = create_branch(repo.clone(), "-d".into(), "feat".into(), false);
+
+        let list = branches(repo.clone()).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let mut names: Vec<_> = list.iter().map(|b| (b.name.as_str(), b.current)).collect();
+        names.sort();
+        let mut want = vec![("feat", false), ("feat2", true), (start.as_str(), false)];
+        want.sort();
+        assert_eq!(names, want);
+        assert!(!bad_name.unwrap_err().is_empty());
+        assert!(option_like.is_err());
     }
 
     #[test]
