@@ -22,3 +22,30 @@ export function parseDiff(text: string): DiffLine[] {
     return { text: l, cls: file ? "file" : "" };
   });
 }
+
+/** One row of the Side by Side view: old side left, new side right; a missing side is a gap. */
+export type SideRow = { left?: DiffLine; right?: DiffLine };
+
+/** Pairs each run of removed lines with the added lines after it; every other line goes on both sides. */
+export function sideBySide(lines: DiffLine[]): SideRow[] {
+  const rows: SideRow[] = [];
+  let dels: DiffLine[] = [];
+  let adds: DiffLine[] = [];
+  const flush = () => {
+    for (let i = 0; i < Math.max(dels.length, adds.length); i++) rows.push({ left: dels[i], right: adds[i] });
+    dels = [];
+    adds = [];
+  };
+  for (const l of lines) {
+    if (l.cls === "del") {
+      if (adds.length) flush();
+      dels.push(l);
+    } else if (l.cls === "add") adds.push(l);
+    else {
+      flush();
+      rows.push({ left: l, right: l });
+    }
+  }
+  flush();
+  return rows;
+}

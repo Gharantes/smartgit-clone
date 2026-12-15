@@ -218,16 +218,19 @@ dialog .actions { display: flex; gap: 8px; justify-content: flex-end; }
 
 .badge.tag { background: var(--tag); }
 
-#changes-title {
+#changes-bar {
   position: sticky;
   top: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
   padding: 4px 8px;
   background: var(--bg-alt);
   border-bottom: 1px solid var(--border);
-  font-weight: 600;
 }
 
-#changes-title:empty { display: none; }
+#changes-title { flex: 1; font-weight: 600; }
+#diff-mode[aria-pressed="true"] { background: var(--selected); }
 
 #diff {
   margin: 0;
@@ -244,6 +247,11 @@ dialog .actions { display: flex; gap: 8px; justify-content: flex-end; }
   font-weight: 400;
   user-select: none;
 }
+
+#diff.split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#diff.split .col { min-width: 0; overflow-x: auto; }
+#diff.split .row { display: block; height: 1.45em; }
+#diff.split .gap { background: var(--bg-alt); }
 
 #diff .add { color: var(--add); }
 #diff .del { color: var(--del); }

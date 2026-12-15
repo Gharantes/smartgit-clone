@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDiff } from "./diff.ts";
+import { parseDiff, sideBySide } from "./diff.ts";
 
 test("numbers hunk lines on both sides and keeps headers unnumbered", () => {
   const patch = [
@@ -33,4 +33,21 @@ test("numbers hunk lines on both sides and keeps headers unnumbered", () => {
 test("untracked file hunk starts at line 1 of the new side", () => {
   const lines = parseDiff("@@ -0,0 +1,2 @@\n+a\n+b\n");
   assert.deepEqual(lines.map((l) => l.new), [undefined, 1, 2]);
+});
+
+test("side by side pairs removed with added lines and leaves gaps for the rest", () => {
+  const rows = sideBySide(parseDiff("@@ -1,5 +1,4 @@\n ctx\n-a\n-b\n-c\n+A\n ctx2\n+new\n"));
+  const show = (l?: { text: string }) => l?.text ?? null;
+  assert.deepEqual(
+    rows.map((r) => [show(r.left), show(r.right)]),
+    [
+      ["@@ -1,5 +1,4 @@", "@@ -1,5 +1,4 @@"],
+      [" ctx", " ctx"],
+      ["-a", "+A"],
+      ["-b", null],
+      ["-c", null],
+      [" ctx2", " ctx2"],
+      [null, "+new"],
+    ],
+  );
 });

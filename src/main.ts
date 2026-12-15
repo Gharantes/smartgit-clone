@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { layout, parentLanes, type GraphRow } from "./graph.ts";
 import { describe, type FileStatus } from "./status.ts";
-import { parseDiff } from "./diff.ts";
+import { parseDiff, sideBySide, type DiffLine } from "./diff.ts";
 
 type Commit = { sha: string; parents: string[]; author: string; time: number; subject: string; refs: string[] };
 type Branch = {
@@ -378,18 +378,49 @@ async function selectCommit(sha: string, scroll = false) {
   }
 }
 
-/** Shows a patch in the Changes pane with old/new line numbers, under `title`. */
+/** Patch and title on screen, kept to redraw when the view mode changes. */
+let shownDiff = { text: "", title: "" };
+
+/** Side by Side unless the user switched to the one-column view. */
+function splitView(): boolean {
+  try { return localStorage.getItem("diffMode") !== "unified"; } catch { return true; }
+}
+
+/** Shows a patch in the Changes pane with line numbers, under `title`: Side by Side or one column. */
 function renderDiff(text: string, title = "") {
+  shownDiff = { text, title };
   $("#changes-title").textContent = title;
+  const split = splitView();
+  $("#diff-mode").setAttribute("aria-pressed", String(split));
   const pre = $("#diff");
-  pre.replaceChildren(
-    ...parseDiff(text).map((l) => {
-      const line = el("span", l.cls);
-      line.append(el("span", "ln", l.old?.toString() ?? ""), el("span", "ln", l.new?.toString() ?? ""), l.text + "\n");
-      return line;
-    }),
-  );
+  pre.classList.toggle("split", split);
+  const lines = parseDiff(text);
+  if (split) {
+    const rows = sideBySide(lines);
+    const column = (side: "left" | "right") => {
+      const col = el("div", "col");
+      col.append(...rows.map((r) => sideLine(r[side], side === "left" ? r[side]?.old : r[side]?.new)));
+      return col;
+    };
+    pre.replaceChildren(column("left"), column("right"));
+  } else {
+    pre.replaceChildren(
+      ...lines.map((l) => {
+        const line = el("span", l.cls);
+        line.append(el("span", "ln", l.old?.toString() ?? ""), el("span", "ln", l.new?.toString() ?? ""), l.text + "\n");
+        return line;
+      }),
+    );
+  }
   $("#changes").scrollTop = 0;
+}
+
+/** One line of a Side by Side column, or a shaded gap where the other side has a line. */
+function sideLine(l: DiffLine | undefined, n: number | undefined) {
+  if (!l) return el("span", "row gap");
+  const row = el("span", `row ${l.cls}`);
+  row.append(el("span", "ln", n?.toString() ?? ""), l.text);
+  return row;
 }
 
 /** Reloads branches, log and working tree status of the open repo, keeping the selected commit if it still exists.
@@ -537,6 +568,10 @@ window.addEventListener("DOMContentLoaded", () => {
   listen<{ id: number; prompt: string }>("askpass", (e) => {
     prompts.push(e.payload);
     nextPrompt();
+  });
+  $("#diff-mode").addEventListener("click", () => {
+    try { localStorage.setItem("diffMode", splitView() ? "unified" : "split"); } catch {}
+    renderDiff(shownDiff.text, shownDiff.title);
   });
   $("#pull").addEventListener("click", pullCurrent);
   $("#push").addEventListener("click", pushCurrent);

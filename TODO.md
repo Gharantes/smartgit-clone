@@ -54,7 +54,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 - [x] **4.1** New command `file_diff(repo, path, staged)`: `git diff -- <path>` (index vs working tree) or `git diff --cached -- <path>` (HEAD vs index). Path always after `--`. (45 min)
 - [x] **4.2** Untracked files: `git diff --no-index /dev/null <path>` exits 1 when files differ, so `git()` must treat that as success here. (45 min)
 - [x] **4.3** "Changes of `<file>` (`<state>`) — Index vs. Working Tree" header, reuse `renderDiff`, line numbers in a gutter. Binary files show a one-line note. (1.5 h)
-- [ ] **4.4** Side by Side view (only if D3 says so). (4 h)
+- [x] **4.4** Side by Side view: a toggle above the diff, Side by Side by default and remembered; long lines scroll sideways. (4 h)
 
 ### 5. Commit (~3 h)
 
@@ -112,6 +112,8 @@ Gaps noticed while doing the tasks above.
 - [x] **9.20** An SSH key with a passphrase and no agent: when the app is started from a terminal, ssh asks for the passphrase on that terminal and the pull waits. Same fix as 7.4. (with 7.4)
 - [ ] **9.21** A long pull or push only shows "Pulling…" / "Pushing…" until it ends: no progress, and no way to cancel it. (2 h)
 - [ ] **9.22** Remember passwords: SmartGit has its own git `credential.helper`; here passwords are only kept if git already has a credential helper configured. Decide if wanted. (2 h)
+- [ ] **9.23** Side by Side: the left and right halves scroll sideways separately; scrolling one does not move the other. (30 min)
+- [ ] **9.24** Side by Side: a changed line is colored as a whole; the changed words inside it are not highlighted. (2 h)
 
 ## Suggested order
 
