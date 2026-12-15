@@ -144,11 +144,25 @@ fn status(repo: String) -> Result<Vec<FileStatus>, String> {
     Ok(parse_status(&git(&repo, &["status", "--porcelain=v2", "-z", "--untracked-files=all"], None)?))
 }
 
+/// Diff of one file: HEAD vs index when `staged`, else index vs working tree.
+/// `old_path` lets a staged rename show as a rename.
+#[tauri::command(async)]
+fn file_diff(repo: String, path: String, old_path: Option<String>, staged: bool) -> Result<String, String> {
+    // Literal pathspecs: names like `*.txt` or `:x` mean that exact file.
+    let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff"];
+    if staged {
+        args.extend(["--cached", "-M"]);
+    }
+    args.extend(["--", &path]);
+    args.extend(old_path.as_deref());
+    git(&repo, &args, None)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

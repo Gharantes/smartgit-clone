@@ -142,12 +142,25 @@ function renderFiles(list: FileStatus[]) {
     ...list.map((f) => {
       const { state, staged } = describe(f);
       const tr = el("tr");
+      tr.tabIndex = 0;
+      tr.addEventListener("click", () => selectFile(tr, f));
       const name = el("td", "name", f.path);
       name.title = f.old_path ? `${f.old_path} → ${f.path}` : f.path;
       tr.append(name, el("td", "state", state), el("td", "staged", staged));
       return tr;
     }),
   );
+}
+
+/** Shows one working tree file's diff: staged changes if all are staged, else unstaged ones. */
+async function selectFile(tr: HTMLElement, f: FileStatus) {
+  for (const row of document.querySelectorAll("#files tr.selected")) row.classList.remove("selected");
+  tr.classList.add("selected");
+  try {
+    renderDiff(await invoke<string>("file_diff", { repo, path: f.path, oldPath: f.old_path, staged: describe(f).staged === "Yes" }));
+  } catch (e) {
+    $("#diff").textContent = String(e);
+  }
 }
 
 async function selectCommit(sha: string, scroll = false) {
