@@ -319,9 +319,35 @@ fn head_branch(repo: String) -> Result<String, String> {
 }
 
 /// Pulls like SmartGit: fetch all remotes, then merge or rebase as git config says
-/// (`pull.rebase`), stashing local changes around it. Returns git's output.
-fn pull(repo: String) -> Result<String, String> {
-    git(&repo, &["pull", "--all", "--autostash"], None)
+/// (`pull.rebase`), stashing local changes around it; `merge` merges even if config says rebase.
+/// Returns git's output.
+fn pull(repo: String, merge: bool) -> Result<String, String> {
+    let mut args = vec!["pull", "--all", "--autostash"];
+    if merge {
+        args.push("--no-rebase");
+    }
+    git(&repo, &args, None)
+}
+
+/// When a pull would rebase (per git config) and the local commits to rebase include a merge
+/// commit, returns its short id; SmartGit then asks whether to merge instead.
+#[tauri::command(async)]
+fn pull_merge_commit(repo: String) -> Result<Option<String>, String> {
+    let branch = head_branch(repo.clone())?;
+    let setting = |key: &str| {
+        git_exit_ok(&repo, &["config", "--type=bool-or-str", "--get", key], None, &[0, 1]).map(|v| v.trim().to_owned())
+    };
+    let mut rebase = setting(&format!("branch.{branch}.rebase"))?;
+    if rebase.is_empty() {
+        rebase = setting("pull.rebase")?;
+    }
+    // `merges` keeps merge commits when rebasing; plain and interactive rebases flatten them.
+    if branch.is_empty() || !matches!(rebase.as_str(), "true" | "interactive" | "i") {
+        return Ok(None);
+    }
+    // Exit 128: no upstream, so nothing to rebase onto.
+    let out = git_exit_ok(&repo, &["rev-list", "--merges", "--max-count=1", "--abbrev-commit", "@{upstream}..HEAD"], None, &[0, 128])?;
+    Ok(Some(out.trim().to_owned()).filter(|s| !s.is_empty()))
 }
 
 /// Names of the configured remotes.
@@ -348,8 +374,8 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 }
 
 #[tauri::command(rename = "pull")]
-async fn pull_command(repo: String) -> Result<String, String> {
-    blocking(move || pull(repo)).await
+async fn pull_command(repo: String, merge: bool) -> Result<String, String> {
+    blocking(move || pull(repo, merge)).await
 }
 
 #[tauri::command(rename = "push")]
@@ -384,14 +410,14 @@ pub fn run() {
             })?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, checkout_remote, ahead_behind, head_branch, commit_files, commit_diff, pull_command, push_command, remotes, askpass_answer])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, checkout_remote, ahead_behind, head_branch, pull_merge_commit, commit_files, commit_diff, pull_command, push_command, remotes, askpass_answer])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ahead_behind, branches, checkout_remote, commit, commit_diff, commit_files, create_branch, file_diff, pull, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{ahead_behind, head_branch, branches, checkout_remote, commit, commit_diff, commit_files, create_branch, file_diff, pull, pull_merge_commit, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -673,7 +699,7 @@ mod tests {
         let ahead_behind = |repo: &str| branches(repo.into()).unwrap().into_iter().find(|b| b.current).map(|b| (b.ahead, b.behind));
         let before = ahead_behind(&down);
 
-        let result = pull(down.clone());
+        let result = pull(down.clone(), false);
         let after = ahead_behind(&down);
         let subjects = git(&down, &["log", "--format=%s"], None).unwrap();
         let b = std::fs::read_to_string(down_dir.join("b.txt")).unwrap();
@@ -690,6 +716,40 @@ mod tests {
     }
 
     #[test]
+    fn pull_merge_commit_found_only_when_rebasing_over_a_local_merge() {
+        let (up_dir, up, down_dir, down) = upstream_and_clone("pull-merge-commit");
+        std::fs::write(up_dir.join("a.txt"), "one\nupstream\n").unwrap();
+        stage(up.clone(), vec!["a.txt".into()]).unwrap();
+        commit(up.clone(), "upstream".into()).unwrap();
+        let main = head_branch(down.clone()).unwrap();
+        let clean = pull_merge_commit(down.clone());
+        create_branch(down.clone(), "side".into(), "HEAD".into(), true).unwrap();
+        std::fs::write(down_dir.join("b.txt"), "side\n").unwrap();
+        stage(down.clone(), vec!["b.txt".into()]).unwrap();
+        commit(down.clone(), "side".into()).unwrap();
+        switch_branch(down.clone(), main.clone()).unwrap();
+        git(&down, &["merge", "-q", "--no-ff", "--no-edit", "side"], None).unwrap();
+        let merge_sha = git(&down, &["rev-parse", "--short", "HEAD"], None).unwrap().trim().to_owned();
+
+        let found = pull_merge_commit(down.clone());
+        git(&down, &["config", "pull.rebase", "merges"], None).unwrap();
+        let keeps_merges = pull_merge_commit(down.clone());
+        git(&down, &["config", &format!("branch.{main}.rebase"), "false"], None).unwrap();
+        let branch_says_merge = pull_merge_commit(down.clone());
+        let merged = pull(down.clone(), true);
+        let parents = git(&down, &["log", "-1", "--format=%P"], None).unwrap();
+        std::fs::remove_dir_all(&up_dir).unwrap();
+        std::fs::remove_dir_all(&down_dir).unwrap();
+
+        assert_eq!(clean.unwrap(), None);
+        assert_eq!(found.unwrap(), Some(merge_sha));
+        assert_eq!(keeps_merges.unwrap(), None);
+        assert_eq!(branch_says_merge.unwrap(), None);
+        merged.unwrap();
+        assert_eq!(parents.split_whitespace().count(), 2, "pull with merge creates a merge commit");
+    }
+
+    #[test]
     fn pull_conflict_is_reported_and_shows_in_status() {
         let (up_dir, up, down_dir, down) = upstream_and_clone("pull-conflict");
         std::fs::write(up_dir.join("a.txt"), "upstream\n").unwrap();
@@ -699,7 +759,7 @@ mod tests {
         stage(down.clone(), vec!["a.txt".into()]).unwrap();
         commit(down.clone(), "local".into()).unwrap();
 
-        let result = pull(down.clone());
+        let result = pull(down.clone(), false);
         let st = states(&down);
         std::fs::remove_dir_all(&up_dir).unwrap();
         std::fs::remove_dir_all(&down_dir).unwrap();
@@ -739,7 +799,7 @@ mod tests {
         let no_upstream = push(me.clone(), None);
         let new_branch = push(me.clone(), Some("origin".into()));
         let feat_upstream = branches(me.clone()).unwrap().into_iter().find(|b| b.name == "feat").unwrap().upstream;
-        pull(other.clone()).unwrap();
+        pull(other.clone(), false).unwrap();
         edit(&other_dir, &other, "theirs\n");
         let theirs = push(other.clone(), None);
         switch_branch(me.clone(), "main".into()).or_else(|_| switch_branch(me.clone(), "master".into())).unwrap();

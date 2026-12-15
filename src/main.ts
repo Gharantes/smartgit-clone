@@ -214,8 +214,24 @@ async function remoteOp(running: string, run: () => Promise<string>) {
   setStatus(result);
 }
 
-function pullCurrent() {
-  remoteOp("Pulling…", async () => (await invoke<string>("pull", { repo })).trim() || "Pulled");
+/** Pulls; if git config says rebase and a local merge commit would be rebased, asks first, like SmartGit. */
+async function pullCurrent() {
+  let merge = false;
+  try {
+    const sha = await invoke<string | null>("pull_merge_commit", { repo });
+    if (sha) {
+      const dialog = $<HTMLDialogElement>("#pull-dialog");
+      $("#pull-merge-sha").textContent = sha;
+      dialog.returnValue = "";
+      dialog.showModal();
+      await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+      if (dialog.returnValue !== "merge" && dialog.returnValue !== "rebase") return;
+      merge = dialog.returnValue === "merge";
+    }
+  } catch (e) {
+    return setStatus(String(e));
+  }
+  remoteOp("Pulling…", async () => (await invoke<string>("pull", { repo, merge })).trim() || "Pulled");
 }
 
 /** Pushes the current branch; one without upstream goes to the only remote, or the one picked in a dialog. */

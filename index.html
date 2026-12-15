@@ -89,6 +89,17 @@
         </div>
       </form>
     </dialog>
+    <dialog id="pull-dialog" aria-labelledby="pull-title">
+      <form method="dialog">
+        <strong id="pull-title">Do you want to merge your local changes instead of rebasing?</strong>
+        <p>Amongst the changes to rebase there is merge-commit <span id="pull-merge-sha"></span>. Rebasing merge-commits can easily cause troubles.</p>
+        <div class="actions">
+          <button value="merge">Merge</button>
+          <button value="rebase">Rebase</button>
+          <button value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="remote-dialog" aria-labelledby="remote-title">
       <form method="dialog">
         <label id="remote-title" for="remote-select">Push <span id="remote-branch"></span> to</label>
