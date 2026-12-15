@@ -33,7 +33,7 @@ D5. File list in the Files pane and the diff per file, like the working tree.
 - [x] **1.1** Make the Tauri commands `async` (or run git in `spawn_blocking`). Sync commands run on the main thread, so a slow `pull` would freeze the window. (30 min)
 - [x] **1.2** `git()` helper: accept stdin (for the commit message) and set `GIT_TERMINAL_PROMPT=0` so git fails instead of hanging on a prompt. (30 min)
 - [x] **1.3** One `refresh()` in the UI: reload branches, log and status after every write and when the window regains focus. (30 min)
-- [ ] **1.4** New layout: repos and branches on the left, graph in the middle, Files on the right, Changes at the bottom (as in the screenshot). (1.5 h)
+- [x] **1.4** New layout: repos and branches on the left, graph in the middle, Files on the right, Changes at the bottom (as in the screenshot). (1.5 h)
 
 ### 2. Repo list (~2 h)
 

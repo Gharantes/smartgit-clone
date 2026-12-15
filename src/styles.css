@@ -63,20 +63,27 @@ body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: 220px 1fr 280px;
   grid-template-rows: 3fr 2fr;
+  grid-template-areas:
+    "repos graph files"
+    "branches diff diff";
 }
+
+#repos { grid-area: repos; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+#branches { grid-area: branches; border-right: 1px solid var(--border); }
+.commits-pane { grid-area: graph; }
+#files { grid-area: files; border-left: 1px solid var(--border); }
+#diff { grid-area: diff; }
 
 .pane { overflow: auto; min-height: 0; }
 
-#branches {
-  grid-row: 1 / 3;
-  border-right: 1px solid var(--border);
+.side {
   background: var(--bg-alt);
   padding: 4px 0;
 }
 
-#branches h2 {
+.side h2 {
   margin: 8px 12px 2px;
   font-size: 11px;
   text-transform: uppercase;

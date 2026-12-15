@@ -15,7 +15,8 @@
       <span id="status" role="status"></span>
     </form>
     <main class="layout">
-      <nav id="branches" class="pane" aria-label="Branches"></nav>
+      <nav id="repos" class="pane side" aria-label="Repositories"><h2>Repositories</h2></nav>
+      <nav id="branches" class="pane side" aria-label="Branches"></nav>
       <section class="pane commits-pane">
         <table id="commits">
           <thead>
@@ -24,7 +25,8 @@
           <tbody></tbody>
         </table>
       </section>
-      <pre id="diff" class="pane" aria-label="Commit details"></pre>
+      <section id="files" class="pane side" aria-label="Files"><h2>Files</h2></section>
+      <pre id="diff" class="pane" aria-label="Changes"></pre>
     </main>
   </body>
 </html>
