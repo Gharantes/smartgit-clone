@@ -3,6 +3,7 @@ import { layout, parentLanes, type GraphRow } from "./graph.ts";
 
 type Commit = { sha: string; parents: string[]; author: string; time: number; subject: string; refs: string[] };
 type Branch = { name: string; kind: "heads" | "remotes" | "tags"; sha: string };
+type FileStatus = { path: string; old_path: string | null; index: string; worktree: string };
 
 const LANE_W = 14;
 const ROW_H = 24;
@@ -55,6 +56,21 @@ function graphCell(c: Commit, row: GraphRow, width: number): SVGSVGElement {
   return svg;
 }
 
+/** Draws the working tree row's dot in HEAD's lane. */
+function worktreeCell(lane: number, width: number): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(ROW_H));
+  const dot = document.createElementNS(ns, "circle");
+  dot.setAttribute("cx", String(lane * LANE_W + LANE_W / 2));
+  dot.setAttribute("cy", String(ROW_H / 2));
+  dot.setAttribute("r", "4");
+  dot.setAttribute("fill", "#d29922");
+  svg.append(dot);
+  return svg;
+}
+
 function renderBranches(branches: Branch[]) {
   const nav = $("#branches");
   nav.replaceChildren();
@@ -75,12 +91,13 @@ function renderBranches(branches: Branch[]) {
   }
 }
 
-function renderCommits(commits: Commit[]) {
+function renderCommits(commits: Commit[], files: FileStatus[]) {
   const rows = layout(commits);
   const lanes = Math.max(1, ...rows.map((r) => Math.max(r.before.length, r.after.length, r.lane + 1)));
   const width = Math.min(lanes, 20) * LANE_W;
   const tbody = $("#commits tbody");
   tbody.replaceChildren(
+    ...worktreeRow(commits, rows, files, width),
     ...commits.map((c, i) => {
       const tr = el("tr");
       tr.dataset.sha = c.sha;
@@ -94,7 +111,7 @@ function renderCommits(commits: Commit[]) {
       tr.addEventListener("click", () => selectCommit(c.sha));
       tr.addEventListener("keydown", (e) => {
         const next = e.key === "ArrowDown" ? tr.nextElementSibling : e.key === "ArrowUp" ? tr.previousElementSibling : null;
-        if (next instanceof HTMLElement) {
+        if (next instanceof HTMLElement && next.dataset.sha) {
           e.preventDefault();
           next.focus();
           selectCommit(next.dataset.sha!);
@@ -103,6 +120,17 @@ function renderCommits(commits: Commit[]) {
       return tr;
     }),
   );
+}
+
+/** "Working Tree (N changed)" row above the commits; none when the tree is clean. */
+function worktreeRow(commits: Commit[], rows: GraphRow[], files: FileStatus[], width: number): HTMLElement[] {
+  if (!files.length) return [];
+  const head = commits.findIndex((c) => c.refs.some((r) => r === "HEAD" || r.startsWith("HEAD -> ")));
+  const tr = el("tr", "worktree");
+  const graph = el("td", "graph");
+  graph.append(worktreeCell(head < 0 ? 0 : rows[head].lane, width));
+  tr.append(graph, el("td", "subject", `Working Tree (${files.length} changed)`), el("td"), el("td"));
+  return [tr];
 }
 
 function markSelected(sha: string, scroll = false) {
@@ -135,18 +163,19 @@ function renderDiff(text: string) {
   pre.scrollTop = 0;
 }
 
-/** Reloads branches and log of the open repo, keeping the selected commit if it still exists. */
+/** Reloads branches, log and working tree status of the open repo, keeping the selected commit if it still exists. */
 async function refresh() {
   if (!repo) return;
   const current = repo;
   try {
-    const [branches, commits] = await Promise.all([
+    const [branches, commits, files] = await Promise.all([
       invoke<Branch[]>("branches", { repo: current }),
       invoke<Commit[]>("log", { repo: current }),
+      invoke<FileStatus[]>("status", { repo: current }),
     ]);
     if (current !== repo) return; // another repo was opened meanwhile
     renderBranches(branches);
-    renderCommits(commits);
+    renderCommits(commits, files);
     setStatus(`${commits.length} commits`);
     if (commits.some((c) => c.sha === selected)) markSelected(selected);
     else if (commits.length) selectCommit(commits[0].sha);

@@ -136,6 +136,7 @@ body {
 #commits tr { cursor: default; }
 #commits tr.selected, #commits tr:focus { background: var(--selected); outline: none; }
 .author, .date { color: var(--muted); }
+#commits tr.worktree { font-weight: 600; }
 
 .badge {
   display: inline-block;
