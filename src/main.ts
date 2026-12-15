@@ -5,7 +5,15 @@ import { describe, type FileStatus } from "./status.ts";
 import { parseDiff } from "./diff.ts";
 
 type Commit = { sha: string; parents: string[]; author: string; time: number; subject: string; refs: string[] };
-type Branch = { name: string; kind: "heads" | "remotes" | "tags"; sha: string; current: boolean };
+type Branch = {
+  name: string;
+  kind: "heads" | "remotes" | "tags";
+  sha: string;
+  current: boolean;
+  upstream: string;
+  ahead: number;
+  behind: number;
+};
 
 const LANE_W = 14;
 const ROW_H = 24;
@@ -19,9 +27,14 @@ let files: FileStatus[] = [];
 let selectedFile: FileStatus | null = null;
 /** `selected` value for the Working Tree row. */
 const WORKTREE = "worktree";
+let branchList: Branch[] = [];
+/** True while a pull or push runs. */
+let busy = false;
 
 function setStatus(text: string) {
-  $("#status").textContent = text;
+  const status = $("#status");
+  status.textContent = text;
+  status.title = text;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) {
@@ -90,8 +103,10 @@ function renderBranches(branches: Branch[]) {
     nav.append(el("h2", undefined, title));
     const ul = el("ul");
     for (const b of items) {
-      const btn = el("button", b.current ? "ref current" : "ref", b.current ? `▶ ${b.name}` : b.name);
+      const counts = (b.ahead ? ` ↑${b.ahead}` : "") + (b.behind ? ` ↓${b.behind}` : "");
+      const btn = el("button", b.current ? "ref current" : "ref", b.current ? `▶ ${b.name}${counts}` : b.name);
       if (b.current) btn.setAttribute("aria-current", "true");
+      if (counts) btn.title = `${b.ahead} ahead, ${b.behind} behind ${b.upstream}`;
       btn.addEventListener("click", () => selectCommit(b.sha, true));
       if (kind !== "tags" && !b.current) btn.addEventListener("dblclick", () => switchBranch(b));
       const li = el("li");
@@ -130,6 +145,67 @@ async function switchBranch(b: Branch) {
   } catch (e) {
     setStatus(String(e));
   }
+}
+
+function updateRemoteButtons() {
+  $<HTMLButtonElement>("#pull").disabled = $<HTMLButtonElement>("#push").disabled = busy || !repo;
+}
+
+/** Runs a pull or push with Pull/Push disabled, then refreshes and shows the result or git's error. */
+async function remoteOp(running: string, run: () => Promise<string>) {
+  const target = repo;
+  busy = true;
+  updateRemoteButtons();
+  setStatus(running);
+  let result: string;
+  try {
+    result = await run();
+  } catch (e) {
+    result = String(e);
+  }
+  busy = false;
+  updateRemoteButtons();
+  if (target !== repo) return;
+  await refresh();
+  setStatus(result);
+}
+
+function pullCurrent() {
+  remoteOp("Pulling…", async () => (await invoke<string>("pull", { repo })).trim() || "Pulled");
+}
+
+/** Pushes the current branch; one without upstream goes to the only remote, or the one picked in a dialog. */
+async function pushCurrent() {
+  const cur = branchList.find((b) => b.current);
+  let remote: string | undefined;
+  if (cur && !cur.upstream) {
+    let list: string[];
+    try {
+      list = await invoke<string[]>("remotes", { repo });
+    } catch (e) {
+      return setStatus(String(e));
+    }
+    if (!list.length) return setStatus("No remote to push to");
+    remote = list.length === 1 ? list[0] : await askRemote(cur.name, list);
+    if (!remote) return;
+  }
+  remoteOp("Pushing…", async () => {
+    await invoke("push", { repo, remote: remote ?? null });
+    return remote ? `Pushed ${cur!.name} to ${remote}` : "Pushed";
+  });
+}
+
+/** Asks which remote to push `branch` to; undefined on Cancel or Escape. */
+function askRemote(branch: string, list: string[]): Promise<string | undefined> {
+  const dialog = $<HTMLDialogElement>("#remote-dialog");
+  const select = $<HTMLSelectElement>("#remote-select");
+  $("#remote-branch").textContent = branch;
+  select.replaceChildren(...list.map((r) => el("option", undefined, r)));
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) =>
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "push" ? select.value : undefined), { once: true }),
+  );
 }
 
 /** Shows a right-click menu at (x, y); it closes on the next click or Escape. */
@@ -313,6 +389,7 @@ async function refresh(): Promise<Commit[] | undefined> {
     ]);
     if (current !== repo) return; // another repo was opened meanwhile
     files = status;
+    branchList = branches;
     updateCommitButton();
     renderBranches(branches);
     renderRepos();
@@ -381,6 +458,7 @@ async function openRepo(path: string) {
   selected = "";
   renderDiff("");
   $<HTMLInputElement>("#repo-path").value = repo;
+  updateRemoteButtons();
   try { localStorage.setItem("lastRepo", repo); } catch {}
   if (!loadRepos().includes(repo)) saveRepos([...loadRepos(), repo]);
   else renderRepos();
@@ -433,6 +511,8 @@ window.addEventListener("DOMContentLoaded", () => {
     const path = await open({ directory: true, title: "Open repository" });
     if (path) openRepo(path);
   });
+  $("#pull").addEventListener("click", pullCurrent);
+  $("#push").addEventListener("click", pushCurrent);
   $("#stage").addEventListener("click", () => stageSelected("stage"));
   $("#unstage").addEventListener("click", () => stageSelected("unstage"));
   $("#open-form").addEventListener("submit", (e) => {

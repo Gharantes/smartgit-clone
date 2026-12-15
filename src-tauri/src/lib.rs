@@ -24,6 +24,9 @@ struct Branch {
     current: bool,
     /// Tracked remote branch (`origin/dev`), empty if none.
     upstream: String,
+    /// Commits the current branch has that its upstream lacks, and the reverse; 0 for other branches.
+    ahead: u32,
+    behind: u32,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -80,7 +83,7 @@ fn open_repo(path: String) -> Result<String, String> {
 fn branches(repo: String) -> Result<Vec<Branch>, String> {
     let fmt = "--format=%(refname)%00%(refname:short)%00%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%00%(HEAD)%00%(upstream:short)";
     let out = git(&repo, &["for-each-ref", fmt, "refs/heads", "refs/remotes", "refs/tags"], None)?;
-    Ok(out
+    let mut list: Vec<Branch> = out
         .lines()
         .filter_map(|line| {
             let mut f = line.split('\0');
@@ -90,9 +93,17 @@ fn branches(repo: String) -> Result<Vec<Branch>, String> {
             let current = f.next()? == "*";
             let upstream = f.next()?.to_owned();
             let kind = full.split('/').nth(1)?.to_owned();
-            (!full.ends_with("/HEAD")).then_some(Branch { name, kind, sha, current, upstream })
+            (!full.ends_with("/HEAD")).then_some(Branch { name, kind, sha, current, upstream, ahead: 0, behind: 0 })
         })
-        .collect())
+        .collect();
+    if let Some(b) = list.iter_mut().find(|b| b.current && !b.upstream.is_empty()) {
+        // Prints "<ahead>\t<behind>"; fails if the upstream branch is gone, leaving 0 and 0.
+        if let Ok(out) = git(&repo, &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], None) {
+            let mut n = out.split_whitespace().map(|n| n.parse().unwrap_or(0));
+            (b.ahead, b.behind) = (n.next().unwrap_or(0), n.next().unwrap_or(0));
+        }
+    }
+    Ok(list)
 }
 
 #[tauri::command(async)]
@@ -499,8 +510,12 @@ mod tests {
         stage(down.clone(), vec!["b.txt".into()]).unwrap();
         commit(down.clone(), "local".into()).unwrap();
         std::fs::write(down_dir.join("b.txt"), "b3 uncommitted\n").unwrap();
+        git(&down, &["fetch", "-q"], None).unwrap();
+        let ahead_behind = |repo: &str| branches(repo.into()).unwrap().into_iter().find(|b| b.current).map(|b| (b.ahead, b.behind));
+        let before = ahead_behind(&down);
 
         let result = pull(down.clone());
+        let after = ahead_behind(&down);
         let subjects = git(&down, &["log", "--format=%s"], None).unwrap();
         let b = std::fs::read_to_string(down_dir.join("b.txt")).unwrap();
         let st = states(&down);
@@ -508,6 +523,8 @@ mod tests {
         std::fs::remove_dir_all(&down_dir).unwrap();
 
         result.unwrap();
+        assert_eq!(before, Some((1, 1)));
+        assert_eq!(after, Some((1, 0)));
         assert_eq!(subjects, "local\nupstream\nbase\n");
         assert_eq!(b, "b3 uncommitted\n");
         assert_eq!(st, [".M b.txt"]);

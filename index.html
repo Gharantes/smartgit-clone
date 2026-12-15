@@ -13,6 +13,8 @@
       <input id="repo-path" placeholder="/path/to/repository" spellcheck="false" aria-label="Repository path" />
       <button type="submit">Open</button>
       <button type="button" id="browse">Browse…</button>
+      <button type="button" id="pull" disabled>Pull</button>
+      <button type="button" id="push" disabled>Push</button>
       <button type="button" id="stage" disabled>Stage</button>
       <button type="button" id="unstage" disabled>Unstage</button>
       <span id="status" role="status"></span>
@@ -56,6 +58,16 @@
           <button value="create">Create</button>
           <button value="switch">Create &amp; Switch</button>
           <button type="button" id="branch-cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="remote-dialog" aria-labelledby="remote-title">
+      <form method="dialog">
+        <label id="remote-title" for="remote-select">Push <span id="remote-branch"></span> to</label>
+        <select id="remote-select"></select>
+        <div class="actions">
+          <button value="push">Push</button>
+          <button value="cancel">Cancel</button>
         </div>
       </form>
     </dialog>
