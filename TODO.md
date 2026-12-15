@@ -110,7 +110,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.18** Push like SmartGit: ask "Do you want to push branch 'X'?" first, with "Don't show again". Decided: no force-push offer when the push is not a fast-forward. (1 h)
 - [x] **9.19** After a pull that stops on conflicts the repo is mid-rebase (or mid-merge), and the app does not say so: show that state, with Abort and Continue. (1.5 h)
 - [x] **9.20** An SSH key with a passphrase and no agent: when the app is started from a terminal, ssh asks for the passphrase on that terminal and the pull waits. Same fix as 7.4. (with 7.4)
-- [ ] **9.21** A long pull or push only shows "Pulling…" / "Pushing…" until it ends: no progress, and no way to cancel it. (2 h)
+- [x] **9.21** A long pull or push only shows "Pulling…" / "Pushing…" until it ends: no progress, and no way to cancel it. (2 h)
 - [ ] **9.22** Remember passwords: SmartGit has its own git `credential.helper`; here passwords are only kept if git already has a credential helper configured. Decide if wanted. (2 h)
 - [ ] **9.23** Side by Side: the left and right halves scroll sideways separately; scrolling one does not move the other. (30 min)
 - [ ] **9.24** Side by Side: a changed line is colored as a whole; the changed words inside it are not highlighted. (2 h)
@@ -123,6 +123,10 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.31** Continue and Abort wording for a merge is adapted from SmartGit's rebase texts; SmartGit itself finishes a merge with Commit, not checked how it words that. (20 min)
 - [ ] **9.32** Only rebase and merge are shown; a stopped cherry-pick, revert or `git am` is not (an `am` shows as "rebasing"). (1 h)
 - [ ] **9.33** The Rebase bar was checked in headless Chromium with mocked git only, not in the real app window. (15 min)
+- [ ] **9.34** Stop while a password prompt is open: git and the prompt helper end, but the app's password dialog stays open until answered or cancelled (not checked). (20 min)
+- [ ] **9.35** Stop on Windows uses `taskkill /T /F`; not run on Windows. (30 min)
+- [ ] **9.36** A failed pull or push shows only what git printed after its last progress line; a warning printed before the transfer is not shown. (30 min)
+- [ ] **9.37** Pull/push progress and Stop were checked in headless Chromium with mocked git only, not in the real app window. (15 min)
 
 ## Suggested order
 

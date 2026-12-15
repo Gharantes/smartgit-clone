@@ -36,6 +36,8 @@ const WORKTREE = "worktree";
 let branchList: Branch[] = [];
 /** True while a pull or push runs. */
 let busy = false;
+/** Repo whose pull or push is running and can be stopped, else empty. */
+let stoppable = "";
 /** "rebasing" or "merging" while git waits for conflicts to be resolved, else empty. */
 let opState = "";
 
@@ -196,12 +198,15 @@ function updateCheckoutDialog() {
 function updateRemoteButtons() {
   $<HTMLButtonElement>("#pull").disabled = $<HTMLButtonElement>("#push").disabled = busy || !repo;
   $<HTMLButtonElement>("#op-continue").disabled = $<HTMLButtonElement>("#op-abort").disabled = busy;
+  $("#stop").hidden = !stoppable || stoppable !== repo;
 }
 
-/** Runs a pull or push with Pull/Push disabled, then refreshes and shows the result or git's error. */
-async function remoteOp(running: string, run: () => Promise<string>) {
+/** Runs a pull or push with Pull/Push disabled, then refreshes and shows the result or git's error.
+ * With `canStop`, shows git's progress and a Stop button meanwhile. */
+async function remoteOp(running: string, run: () => Promise<string>, canStop = false) {
   const target = repo;
   busy = true;
+  if (canStop) stoppable = target;
   updateRemoteButtons();
   setStatus(running);
   let result: string;
@@ -211,6 +216,7 @@ async function remoteOp(running: string, run: () => Promise<string>) {
     result = String(e);
   }
   busy = false;
+  stoppable = "";
   updateRemoteButtons();
   if (target !== repo) return;
   await refresh();
@@ -239,13 +245,14 @@ async function pullCurrent() {
     try {
       return await pull();
     } catch (e) {
+      if (e === "Stopped") throw e;
       // Untracked files the upstream branch also has block the pull; offer to stash them and retry.
       const blocking = await invoke<string[]>("blocking_untracked", { repo }).catch(() => []);
       if (!blocking.length || !(await askStashUntracked(blocking))) throw e;
       await invoke("stash_untracked", { repo, paths: blocking });
       return `${await pull()} (untracked files saved to a stash)`;
     }
-  });
+  }, true);
 }
 
 /** SmartGit's "save untracked files to a stash and retry Pull?" question; true for Save Stash. */
@@ -281,7 +288,7 @@ async function pushCurrent() {
   remoteOp("Pushing…", async () => {
     await invoke("push", { repo, remote: remote ?? null });
     return remote ? `Pushed ${cur!.name} to ${remote}` : "Pushed";
-  });
+  }, true);
 }
 
 /** SmartGit's "Do you want to push branch 'X'?"; true for Push. "Don't show again" is remembered. */
@@ -934,6 +941,12 @@ window.addEventListener("DOMContentLoaded", () => {
     const answer = askpass.returnValue === "ok" ? $<HTMLInputElement>("#askpass-input").value : null;
     invoke("askpass_answer", { id, answer });
     nextPrompt();
+  });
+  listen<string>("git-progress", (e) => {
+    if (stoppable && stoppable === repo) setStatus(e.payload);
+  });
+  $("#stop").addEventListener("click", () => {
+    if (stoppable) invoke("stop_remote", { repo: stoppable }).catch((e) => setStatus(String(e)));
   });
   listen<{ id: number; prompt: string }>("askpass", (e) => {
     prompts.push(e.payload);

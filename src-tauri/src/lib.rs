@@ -1,8 +1,10 @@
 mod askpass;
 
 use serde::Serialize;
-use std::io::Write;
+use std::collections::HashMap;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use tauri::Emitter;
 
 // shortcut: log is capped at this many commits, add paging when big repos feel incomplete.
@@ -52,16 +54,22 @@ fn git_exit_ok(repo: &str, args: &[&str], input: Option<&str>, ok: &[i32]) -> Re
     git_both(repo, args, input, ok).map(|(stdout, _)| stdout)
 }
 
-/// Like `git_exit_ok`, but success returns stderr too (hook output, warnings).
-fn git_both(repo: &str, args: &[&str], input: Option<&str>, ok: &[i32]) -> Result<(String, String), String> {
-    let mut child = Command::new("git")
-        .args(["-C", repo, "-c", "core.quotepath=off", "--no-pager"])
+/// `git -C <repo> <args>` with the environment every git run gets.
+fn git_command(repo: &str, args: &[&str]) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.args(["-C", repo, "-c", "core.quotepath=off", "--no-pager"])
         .args(args)
         // Fail instead of waiting for a username/password nobody can type.
         .env("GIT_TERMINAL_PROMPT", "0")
         // Keep the default message instead of opening an editor nobody can see.
         .env("GIT_EDITOR", "true")
-        .envs(askpass::env().iter().map(|(k, v)| (k, v)))
+        .envs(askpass::env().iter().map(|(k, v)| (k, v)));
+    cmd
+}
+
+/// Like `git_exit_ok`, but success returns stderr too (hook output, warnings).
+fn git_both(repo: &str, args: &[&str], input: Option<&str>, ok: &[i32]) -> Result<(String, String), String> {
+    let mut child = git_command(repo, args)
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -82,6 +90,94 @@ fn git_both(repo: &str, args: &[&str], input: Option<&str>, ok: &[i32]) -> Resul
         let err = if out.stderr.is_empty() { &out.stdout } else { &out.stderr };
         Err(String::from_utf8_lossy(err).trim().to_owned())
     }
+}
+
+/// Running pull/push per repo: process id, and whether Stop was pressed.
+static RUNNING: Mutex<Option<HashMap<String, (u32, bool)>>> = Mutex::new(None);
+
+/// Like `git`, but passes each line git writes to stderr (progress included) to `progress`,
+/// and can be stopped with `stop_remote`.
+fn git_progress(repo: &str, args: &[&str], progress: &dyn Fn(&str)) -> Result<String, String> {
+    let mut cmd = git_command(repo, args);
+    // Own process group, so Stop also ends the fetch, ssh and askpass processes git starts.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    RUNNING.lock().unwrap().get_or_insert_default().insert(repo.to_owned(), (child.id(), false));
+    let (mut stdout, mut stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let (out, segments) = std::thread::scope(|s| {
+        let out = s.spawn(move || {
+            let mut b = Vec::new();
+            stdout.read_to_end(&mut b).map(|_| b)
+        });
+        let mut segments = Vec::new();
+        let mut line = Vec::new();
+        let mut buf = [0u8; 4096];
+        while let Ok(n @ 1..) = stderr.read(&mut buf) {
+            for &b in &buf[..n] {
+                if b != b'\r' && b != b'\n' {
+                    line.push(b);
+                    continue;
+                }
+                let text = String::from_utf8_lossy(&line).trim().to_owned();
+                line.clear();
+                if !text.is_empty() {
+                    progress(&text);
+                    segments.push((text, b == b'\r'));
+                }
+            }
+        }
+        let text = String::from_utf8_lossy(&line).trim().to_owned();
+        if !text.is_empty() {
+            segments.push((text, false));
+        }
+        (out.join().unwrap(), segments)
+    });
+    let status = child.wait().map_err(|e| format!("could not run git: {e}"));
+    let stopped = RUNNING.lock().unwrap().get_or_insert_default().remove(repo).is_some_and(|(_, s)| s);
+    let out = String::from_utf8_lossy(&out.map_err(|e| format!("could not run git: {e}"))?).into_owned();
+    if status?.success() {
+        Ok(out)
+    } else if stopped {
+        Err("Stopped".into())
+    } else {
+        let err = error_text(&segments);
+        Err(if err.is_empty() { out.trim().to_owned() } else { err })
+    }
+}
+
+/// The stderr lines that explain a failure: those after git's last progress line
+/// (one it overwrote with `\r`, or a percentage like "100% (3/3), done.").
+fn error_text(segments: &[(String, bool)]) -> String {
+    let last = segments.iter().rposition(|(text, overwritten)| *overwritten || text.contains("% ("));
+    let rest = &segments[last.map_or(0, |i| i + 1)..];
+    rest.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>().join("\n")
+}
+
+/// Stops the pull or push running in `repo`.
+#[tauri::command]
+fn stop_remote(repo: String) -> Result<(), String> {
+    let pid = match RUNNING.lock().unwrap().get_or_insert_default().get_mut(&repo) {
+        Some(entry) => {
+            entry.1 = true;
+            entry.0
+        }
+        None => return Ok(()),
+    };
+    #[cfg(unix)]
+    let mut kill = Command::new("kill");
+    #[cfg(unix)]
+    kill.args(["-TERM", "--", &format!("-{pid}")]);
+    #[cfg(windows)]
+    let mut kill = Command::new("taskkill");
+    #[cfg(windows)]
+    kill.args(["/T", "/F", "/PID", &pid.to_string()]);
+    kill.stdout(Stdio::null()).stderr(Stdio::null()).status().map(drop).map_err(|e| format!("could not stop git: {e}"))
 }
 
 /// Returns the repository's top-level directory.
@@ -322,13 +418,13 @@ fn head_branch(repo: String) -> Result<String, String> {
 
 /// Pulls like SmartGit: fetch all remotes, then merge or rebase as git config says
 /// (`pull.rebase`), stashing local changes around it; `merge` merges even if config says rebase.
-/// Returns git's output.
-fn pull(repo: String, merge: bool) -> Result<String, String> {
-    let mut args = vec!["pull", "--all", "--autostash"];
+/// Returns git's output; `progress` gets each line git reports meanwhile.
+fn pull(repo: String, merge: bool, progress: &dyn Fn(&str)) -> Result<String, String> {
+    let mut args = vec!["pull", "--progress", "--all", "--autostash"];
     if merge {
         args.push("--no-rebase");
     }
-    git(&repo, &args, None)
+    git_progress(&repo, &args, progress)
 }
 
 /// Untracked files that the upstream branch has too, so they block a pull (checked after it fetched).
@@ -402,11 +498,11 @@ fn remotes(repo: String) -> Result<Vec<String>, String> {
 }
 
 /// Pushes the current branch to its upstream; with `remote`, pushes it there under the same
-/// name and makes that its upstream.
-fn push(repo: String, remote: Option<String>) -> Result<(), String> {
+/// name and makes that its upstream. `progress` gets each line git reports meanwhile.
+fn push(repo: String, remote: Option<String>, progress: &dyn Fn(&str)) -> Result<(), String> {
     match remote {
-        Some(remote) => git(&repo, &["push", "-u", "--end-of-options", &remote, "HEAD"], None),
-        None => git(&repo, &["push"], None),
+        Some(remote) => git_progress(&repo, &["push", "--progress", "-u", "--end-of-options", &remote, "HEAD"], progress),
+        None => git_progress(&repo, &["push", "--progress"], progress),
     }
     .map(drop)
 }
@@ -419,13 +515,13 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 }
 
 #[tauri::command(rename = "pull")]
-async fn pull_command(repo: String, merge: bool) -> Result<String, String> {
-    blocking(move || pull(repo, merge)).await
+async fn pull_command(app: tauri::AppHandle, repo: String, merge: bool) -> Result<String, String> {
+    blocking(move || pull(repo, merge, &|line| drop(app.emit("git-progress", line)))).await
 }
 
 #[tauri::command(rename = "push")]
-async fn push_command(repo: String, remote: Option<String>) -> Result<(), String> {
-    blocking(move || push(repo, remote)).await
+async fn push_command(app: tauri::AppHandle, repo: String, remote: Option<String>) -> Result<(), String> {
+    blocking(move || push(repo, remote, &|line| drop(app.emit("git-progress", line)))).await
 }
 
 /// Answer to a password prompt shown by the `askpass` event; None if cancelled.
@@ -455,14 +551,14 @@ pub fn run() {
             })?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, checkout_remote, ahead_behind, head_branch, pull_merge_commit, blocking_untracked, stash_untracked, commit_files, commit_diff, pull_command, push_command, remotes, repo_state, finish_operation, askpass_answer])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, checkout_remote, ahead_behind, head_branch, pull_merge_commit, blocking_untracked, stash_untracked, commit_files, commit_diff, pull_command, push_command, stop_remote, remotes, repo_state, finish_operation, askpass_answer])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ahead_behind, blocking_untracked, finish_operation, repo_state, head_branch, stash_untracked, branches, checkout_remote, commit, commit_diff, commit_files, create_branch, file_diff, pull, pull_merge_commit, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{ahead_behind, blocking_untracked, error_text, git_progress, stop_remote, finish_operation, repo_state, head_branch, stash_untracked, branches, checkout_remote, commit, commit_diff, commit_files, create_branch, file_diff, pull, pull_merge_commit, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -744,7 +840,7 @@ mod tests {
         let ahead_behind = |repo: &str| branches(repo.into()).unwrap().into_iter().find(|b| b.current).map(|b| (b.ahead, b.behind));
         let before = ahead_behind(&down);
 
-        let result = pull(down.clone(), false);
+        let result = pull(down.clone(), false, &|_| ());
         let after = ahead_behind(&down);
         let subjects = git(&down, &["log", "--format=%s"], None).unwrap();
         let b = std::fs::read_to_string(down_dir.join("b.txt")).unwrap();
@@ -781,7 +877,7 @@ mod tests {
         let keeps_merges = pull_merge_commit(down.clone());
         git(&down, &["config", &format!("branch.{main}.rebase"), "false"], None).unwrap();
         let branch_says_merge = pull_merge_commit(down.clone());
-        let merged = pull(down.clone(), true);
+        let merged = pull(down.clone(), true, &|_| ());
         let parents = git(&down, &["log", "-1", "--format=%P"], None).unwrap();
         std::fs::remove_dir_all(&up_dir).unwrap();
         std::fs::remove_dir_all(&down_dir).unwrap();
@@ -803,10 +899,10 @@ mod tests {
         std::fs::write(down_dir.join("new.txt"), "mine\n").unwrap();
         std::fs::write(down_dir.join("other.txt"), "keep\n").unwrap();
 
-        let blocked = pull(down.clone(), false);
+        let blocked = pull(down.clone(), false, &|_| ());
         let blocking = blocking_untracked(down.clone()).unwrap();
         stash_untracked(down.clone(), blocking.clone()).unwrap();
-        let retried = pull(down.clone(), false);
+        let retried = pull(down.clone(), false, &|_| ());
         let new = std::fs::read_to_string(down_dir.join("new.txt")).unwrap();
         let st = states(&down);
         let stash = git(&down, &["stash", "list"], None).unwrap();
@@ -833,12 +929,16 @@ mod tests {
         stage(down.clone(), vec!["a.txt".into()]).unwrap();
         commit(down.clone(), "local".into()).unwrap();
 
-        let result = pull(down.clone(), false);
+        let lines = std::cell::RefCell::new(Vec::new());
+        let result = pull(down.clone(), false, &|l| lines.borrow_mut().push(l.to_owned()));
         let st = states(&down);
         std::fs::remove_dir_all(&up_dir).unwrap();
         std::fs::remove_dir_all(&down_dir).unwrap();
 
-        assert!(!result.unwrap_err().is_empty());
+        let err = result.unwrap_err();
+        assert!(!err.is_empty());
+        assert!(!err.contains("% ("), "progress left in the error: {err}");
+        assert!(lines.borrow().iter().any(|l| l.contains("% (")), "no progress reported");
         assert_eq!(st, ["UU a.txt"]);
     }
 
@@ -854,7 +954,7 @@ mod tests {
         let before = git(&down, &["rev-parse", "HEAD"], None).unwrap();
 
         let idle = repo_state(down.clone()).unwrap();
-        pull(down.clone(), false).unwrap_err();
+        pull(down.clone(), false, &|_| ()).unwrap_err();
         let rebasing = repo_state(down.clone()).unwrap();
         let unresolved = finish_operation(down.clone(), false);
         std::fs::write(down_dir.join("a.txt"), "both\n").unwrap();
@@ -864,7 +964,7 @@ mod tests {
         let subjects = git(&down, &["log", "--format=%s"], None).unwrap();
 
         git(&down, &["reset", "-q", "--hard", before.trim()], None).unwrap();
-        pull(down.clone(), true).unwrap_err();
+        pull(down.clone(), true, &|_| ()).unwrap_err();
         let merging = repo_state(down.clone()).unwrap();
         let aborted = finish_operation(down.clone(), true);
         let after_merge = repo_state(down.clone()).unwrap();
@@ -884,6 +984,41 @@ mod tests {
         assert_eq!(after_merge, "");
         assert_eq!(a, "local\n");
         assert!(nothing.is_err());
+    }
+
+    #[test]
+    fn error_text_keeps_what_follows_the_last_progress_line() {
+        let seg = |t: &str, r: bool| (t.to_owned(), r);
+        let segments = [
+            seg("remote: Counting objects: 50% (1/2)", true),
+            seg("remote: Total 2 (delta 0)", false),
+            seg("Unpacking objects: 100% (2/2), done.", false),
+            seg("error: could not apply 1a2b3c", false),
+            seg("hint: Resolve all conflicts", false),
+        ];
+        assert_eq!(error_text(&segments), "error: could not apply 1a2b3c\nhint: Resolve all conflicts");
+        assert_eq!(error_text(&segments[3..]), "error: could not apply 1a2b3c\nhint: Resolve all conflicts");
+        assert_eq!(error_text(&segments[..3]), "");
+    }
+
+    #[test]
+    fn stop_remote_ends_git_and_the_processes_it_started() {
+        let (dir, repo) = temp_repo("stop");
+        let start = std::time::Instant::now();
+        let r = repo.clone();
+        let run = std::thread::spawn(move || git_progress(&r, &["-c", "alias.wait=!sleep 30", "wait"], &|_| ()));
+        while !super::RUNNING.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(&repo)) {
+            assert!(start.elapsed().as_secs() < 5, "git never started");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        stop_remote(repo.clone()).unwrap();
+        let result = run.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(result.unwrap_err(), "Stopped");
+        assert!(start.elapsed().as_secs() < 10, "sleep kept running");
+        stop_remote(repo).unwrap();
     }
 
     #[test]
@@ -911,18 +1046,18 @@ mod tests {
         };
 
         edit(&me_dir, &me, "mine\n");
-        let to_upstream = push(me.clone(), None);
+        let to_upstream = push(me.clone(), None, &|_| ());
         create_branch(me.clone(), "feat".into(), "HEAD".into(), true).unwrap();
         edit(&me_dir, &me, "feat\n");
-        let no_upstream = push(me.clone(), None);
-        let new_branch = push(me.clone(), Some("origin".into()));
+        let no_upstream = push(me.clone(), None, &|_| ());
+        let new_branch = push(me.clone(), Some("origin".into()), &|_| ());
         let feat_upstream = branches(me.clone()).unwrap().into_iter().find(|b| b.name == "feat").unwrap().upstream;
-        pull(other.clone(), false).unwrap();
+        pull(other.clone(), false, &|_| ()).unwrap();
         edit(&other_dir, &other, "theirs\n");
-        let theirs = push(other.clone(), None);
+        let theirs = push(other.clone(), None, &|_| ());
         switch_branch(me.clone(), "main".into()).or_else(|_| switch_branch(me.clone(), "master".into())).unwrap();
         edit(&me_dir, &me, "mine again\n");
-        let rejected = push(me.clone(), None);
+        let rejected = push(me.clone(), None, &|_| ());
         let remote_list = remotes(me.clone());
         let bare_heads = git(&bare, &["for-each-ref", "--format=%(refname:short) %(subject)", "refs/heads"], None);
         for dir in [&up_dir, &me_dir, &other_dir] {
