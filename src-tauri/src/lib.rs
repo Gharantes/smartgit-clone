@@ -155,11 +155,47 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::git;
+    use super::{git, parse_status, FileStatus};
 
     #[test]
     fn git_reads_stdin() {
         let sha = git(".", &["hash-object", "--stdin"], Some("hello\n")).unwrap();
         assert_eq!(sha.trim(), "ce013625030ba8dba906f756967f9e9ca394464a");
+    }
+
+    fn file(path: &str, old_path: Option<&str>, index: char, worktree: char) -> FileStatus {
+        FileStatus { path: path.into(), old_path: old_path.map(Into::into), index, worktree }
+    }
+
+    #[test]
+    fn parse_status_reads_every_kind_of_entry() {
+        let h = "0000000000000000000000000000000000000000";
+        let out = [
+            format!("1 A. N... 000000 100644 100644 {h} {h} added.txt"),
+            format!("1 .D N... 100644 100644 000000 {h} {h} del.txt"),
+            format!("1 MM N... 100644 100644 100644 {h} {h} dir/mod file.txt"),
+            format!("2 R. N... 100644 100644 100644 {h} {h} R100 new name.txt"),
+            "old name.txt".into(),
+            format!("u UU N... 100644 100644 100644 100644 {h} {h} {h} conf.txt"),
+            "? untracked file.txt".into(),
+            String::new(),
+        ]
+        .join("\0");
+        assert_eq!(
+            parse_status(&out),
+            [
+                file("added.txt", None, 'A', '.'),
+                file("del.txt", None, '.', 'D'),
+                file("dir/mod file.txt", None, 'M', 'M'),
+                file("new name.txt", Some("old name.txt"), 'R', '.'),
+                file("conf.txt", None, 'U', 'U'),
+                file("untracked file.txt", None, '?', '?'),
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_status_of_clean_tree_is_empty() {
+        assert_eq!(parse_status(""), []);
     }
 }
