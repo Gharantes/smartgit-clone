@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { layout, parentLanes, type GraphRow } from "./graph.ts";
 import { describe, type FileStatus } from "./status.ts";
 import { parseDiff } from "./diff.ts";
@@ -427,6 +428,10 @@ window.addEventListener("DOMContentLoaded", () => {
   $("#commit-form").addEventListener("submit", (e) => {
     e.preventDefault();
     commitStaged();
+  });
+  $("#browse").addEventListener("click", async () => {
+    const path = await open({ directory: true, title: "Open repository" });
+    if (path) openRepo(path);
   });
   $("#stage").addEventListener("click", () => stageSelected("stage"));
   $("#unstage").addEventListener("click", () => stageSelected("unstage"));
