@@ -70,12 +70,18 @@ body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px 1fr 280px;
-  grid-template-rows: 3fr 2fr;
+  grid-template-columns: var(--left, 220px) 5px minmax(0, 1fr) 5px var(--right, 280px);
+  grid-template-rows: var(--top, 3fr) 5px minmax(0, 2fr);
   grid-template-areas:
-    "repos graph files"
-    "branches diff diff";
+    "repos    v1 graph v2   files"
+    "h1       v1 h2    h2   h2"
+    "branches v1 diff  diff diff";
 }
+
+.splitter { background: var(--bg-alt); touch-action: none; }
+.splitter[aria-orientation="vertical"] { cursor: col-resize; }
+.splitter[aria-orientation="horizontal"] { cursor: row-resize; }
+.splitter:hover, .splitter:focus-visible { background: var(--accent); outline: none; }
 
 #repos { grid-area: repos; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 #branches { grid-area: branches; border-right: 1px solid var(--border); }

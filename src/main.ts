@@ -512,7 +512,59 @@ async function openRepo(path: string) {
   await refresh();
 }
 
+type PaneSize = "left" | "right" | "top";
+
+/** Sets a pane size in px, kept between the other panes' needs; `save` remembers it. */
+function setPaneSize(key: PaneSize, px: number, save = false) {
+  const layout = $(".layout");
+  const max =
+    key === "top" ? layout.clientHeight - 80
+    : layout.clientWidth - (key === "left" ? $("#files").offsetWidth : $("#repos").offsetWidth) - 200;
+  const size = Math.round(Math.max(80, Math.min(px, max)));
+  layout.style.setProperty(`--${key}`, `${size}px`);
+  for (const s of document.querySelectorAll(`.splitter[data-size="${key}"]`)) s.setAttribute("aria-valuenow", String(size));
+  if (!save) return;
+  try {
+    const sizes = JSON.parse(localStorage.getItem("paneSizes") ?? "{}");
+    localStorage.setItem("paneSizes", JSON.stringify({ ...sizes, [key]: size }));
+  } catch {}
+}
+
+/** Splitters resize the panes by dragging or with arrow keys; sizes are restored at start. */
+function initSplitters() {
+  const layout = $(".layout");
+  try {
+    for (const [key, px] of Object.entries(JSON.parse(localStorage.getItem("paneSizes") ?? "{}"))) {
+      layout.style.setProperty(`--${key}`, `${Number(px)}px`);
+    }
+  } catch {}
+  for (const s of document.querySelectorAll<HTMLElement>(".splitter")) {
+    const key = s.dataset.size as PaneSize;
+    const current = () => (key === "left" ? $("#repos").offsetWidth : key === "right" ? $("#files").offsetWidth : $("#repos").offsetHeight);
+    s.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      s.setPointerCapture(e.pointerId);
+      const box = layout.getBoundingClientRect();
+      const at = (ev: PointerEvent) =>
+        key === "left" ? ev.clientX - box.left : key === "right" ? box.right - ev.clientX : ev.clientY - box.top;
+      const move = (ev: PointerEvent) => setPaneSize(key, at(ev));
+      s.addEventListener("pointermove", move);
+      s.addEventListener("lostpointercapture", () => {
+        s.removeEventListener("pointermove", move);
+        setPaneSize(key, current(), true);
+      }, { once: true });
+    });
+    s.addEventListener("keydown", (e) => {
+      const step = { ArrowLeft: -10, ArrowRight: 10, ArrowUp: -10, ArrowDown: 10 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      setPaneSize(key, current() + (key === "right" ? -step : step), true);
+    });
+  }
+}
+
 window.addEventListener("DOMContentLoaded", () => {
+  initSplitters();
   const rows = $("#commits tbody");
   rows.addEventListener("click", (e) => {
     const tr = (e.target as Element).closest<HTMLElement>("tr[data-sha]");
