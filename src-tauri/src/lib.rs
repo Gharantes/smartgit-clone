@@ -329,6 +329,24 @@ fn pull(repo: String, merge: bool) -> Result<String, String> {
     git(&repo, &args, None)
 }
 
+/// Untracked files that the upstream branch has too, so they block a pull (checked after it fetched).
+#[tauri::command(async)]
+fn blocking_untracked(repo: String) -> Result<Vec<String>, String> {
+    let untracked = git(&repo, &["ls-files", "-z", "--others", "--exclude-standard"], None)?;
+    // Exit 128: no upstream, so nothing can block.
+    let upstream = git_exit_ok(&repo, &["ls-tree", "-r", "-z", "--name-only", "@{upstream}"], None, &[0, 128])?;
+    let incoming: std::collections::HashSet<&str> = upstream.split('\0').collect();
+    Ok(untracked.split('\0').filter(|p| !p.is_empty() && incoming.contains(p)).map(str::to_owned).collect())
+}
+
+/// Saves untracked `paths` to a stash and removes them from the working tree.
+#[tauri::command(async)]
+fn stash_untracked(repo: String, paths: Vec<String>) -> Result<(), String> {
+    let mut args = vec!["--literal-pathspecs", "stash", "push", "--include-untracked", "-m", "Untracked files before Pull", "--"];
+    args.extend(paths.iter().map(String::as_str));
+    git(&repo, &args, None).map(drop)
+}
+
 /// When a pull would rebase (per git config) and the local commits to rebase include a merge
 /// commit, returns its short id; SmartGit then asks whether to merge instead.
 #[tauri::command(async)]
@@ -410,14 +428,14 @@ pub fn run() {
             })?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, checkout_remote, ahead_behind, head_branch, pull_merge_commit, commit_files, commit_diff, pull_command, push_command, remotes, askpass_answer])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, checkout_remote, ahead_behind, head_branch, pull_merge_commit, blocking_untracked, stash_untracked, commit_files, commit_diff, pull_command, push_command, remotes, askpass_answer])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ahead_behind, head_branch, branches, checkout_remote, commit, commit_diff, commit_files, create_branch, file_diff, pull, pull_merge_commit, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{ahead_behind, blocking_untracked, head_branch, stash_untracked, branches, checkout_remote, commit, commit_diff, commit_files, create_branch, file_diff, pull, pull_merge_commit, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -747,6 +765,35 @@ mod tests {
         assert_eq!(branch_says_merge.unwrap(), None);
         merged.unwrap();
         assert_eq!(parents.split_whitespace().count(), 2, "pull with merge creates a merge commit");
+    }
+
+    #[test]
+    fn pull_blocked_by_untracked_file_works_after_stashing_it() {
+        let (up_dir, up, down_dir, down) = upstream_and_clone("pull-untracked");
+        std::fs::write(up_dir.join("new.txt"), "from upstream\n").unwrap();
+        stage(up.clone(), vec!["new.txt".into()]).unwrap();
+        commit(up.clone(), "add new".into()).unwrap();
+        std::fs::write(down_dir.join("new.txt"), "mine\n").unwrap();
+        std::fs::write(down_dir.join("other.txt"), "keep\n").unwrap();
+
+        let blocked = pull(down.clone(), false);
+        let blocking = blocking_untracked(down.clone()).unwrap();
+        stash_untracked(down.clone(), blocking.clone()).unwrap();
+        let retried = pull(down.clone(), false);
+        let new = std::fs::read_to_string(down_dir.join("new.txt")).unwrap();
+        let st = states(&down);
+        let stash = git(&down, &["stash", "list"], None).unwrap();
+        let stashed = git(&down, &["show", "stash@{0}^3:new.txt"], None).unwrap();
+        std::fs::remove_dir_all(&up_dir).unwrap();
+        std::fs::remove_dir_all(&down_dir).unwrap();
+
+        assert!(blocked.is_err());
+        assert_eq!(blocking, ["new.txt"]);
+        retried.unwrap();
+        assert_eq!(new, "from upstream\n");
+        assert_eq!(st, ["?? other.txt"]);
+        assert_eq!(stash.lines().count(), 1);
+        assert_eq!(stashed, "mine\n");
     }
 
     #[test]

@@ -106,7 +106,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.14** Double-clicking `origin/dev` when a local `dev` already exists fails with git's "already exists" error. Check what SmartGit does (rea, task 8) and match, e.g. offer to switch to the local `dev`. (30 min)
 - [x] **9.15** A commit message typed in one repo stays in the box after opening another repo, so it could be committed there by mistake. Decide: keep one draft per repo, or clear it on switch. (20 min)
 - [x] **9.16** Pull with rebase when unpushed commits include a merge commit: SmartGit asks whether to merge instead. (30 min)
-- [ ] **9.17** Pull blocked by untracked files: SmartGit offers to stash them too and retry. (30 min)
+- [x] **9.17** Pull blocked by untracked files: SmartGit offers to stash them too and retry. (30 min)
 - [ ] **9.18** Push like SmartGit: ask "Push branch X?" first, and when the push is not a fast-forward offer a force push with `--force-with-lease`. Decide if wanted. (1 h)
 - [ ] **9.19** After a pull that stops on conflicts the repo is mid-rebase (or mid-merge), and the app does not say so: show that state, with Abort and Continue. (1.5 h)
 - [x] **9.20** An SSH key with a passphrase and no agent: when the app is started from a terminal, ssh asks for the passphrase on that terminal and the pull waits. Same fix as 7.4. (with 7.4)
@@ -117,6 +117,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.25** Pane sizes are kept between launches but not refitted when the window gets smaller: a pane can end up cut off until a splitter is dragged. (30 min)
 - [ ] **9.26** Files pane: Shift+Arrow does not extend the selection; only Shift+click and Ctrl+A select several files from the keyboard side. (15 min)
 - [ ] **9.27** Check Out dialog: "Create local branch" with a name that already exists shows git's error; SmartGit asks "The branch 'x' already exists. Do you want to overwrite it?". (30 min)
+- [ ] **9.28** Stashes are not shown in the app: the untracked files saved by 9.17, or local changes kept in the stash after a pull conflict, can only be seen and re-applied with `git stash` on the command line. (2 h)
 
 ## Suggested order
 

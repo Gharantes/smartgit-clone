@@ -179,6 +179,7 @@ dialog input, dialog select { font: inherit; padding: 4px 6px; }
 dialog .actions { display: flex; gap: 8px; justify-content: flex-end; }
 dialog .indent, #co-name { margin-left: 24px; }
 #co-warning { margin: 0; color: var(--del); }
+#untracked-list { margin: 0; max-height: 40vh; overflow: auto; font-family: ui-monospace, monospace; }
 #co-warning:empty { display: none; }
 
 #commits, #files table { width: 100%; border-collapse: collapse; table-layout: fixed; }

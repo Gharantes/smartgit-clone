@@ -231,7 +231,28 @@ async function pullCurrent() {
   } catch (e) {
     return setStatus(String(e));
   }
-  remoteOp("Pulling…", async () => (await invoke<string>("pull", { repo, merge })).trim() || "Pulled");
+  const pull = async () => (await invoke<string>("pull", { repo, merge })).trim() || "Pulled";
+  remoteOp("Pulling…", async () => {
+    try {
+      return await pull();
+    } catch (e) {
+      // Untracked files the upstream branch also has block the pull; offer to stash them and retry.
+      const blocking = await invoke<string[]>("blocking_untracked", { repo }).catch(() => []);
+      if (!blocking.length || !(await askStashUntracked(blocking))) throw e;
+      await invoke("stash_untracked", { repo, paths: blocking });
+      return `${await pull()} (untracked files saved to a stash)`;
+    }
+  });
+}
+
+/** SmartGit's "save untracked files to a stash and retry Pull?" question; true for Save Stash. */
+async function askStashUntracked(paths: string[]): Promise<boolean> {
+  const dialog = $<HTMLDialogElement>("#untracked-dialog");
+  $("#untracked-list").replaceChildren(...paths.map((p) => el("li", undefined, p)));
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+  return dialog.returnValue === "stash";
 }
 
 /** Pushes the current branch; one without upstream goes to the only remote, or the one picked in a dialog. */

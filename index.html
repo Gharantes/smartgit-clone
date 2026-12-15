@@ -100,6 +100,17 @@
         </div>
       </form>
     </dialog>
+    <dialog id="untracked-dialog" aria-labelledby="untracked-title">
+      <form method="dialog">
+        <strong id="untracked-title">Do you want to save untracked files to a stash and retry Pull?</strong>
+        <p>The Pull would overwrite these untracked files. The stash keeps them for later manual re-applying.</p>
+        <ul id="untracked-list"></ul>
+        <div class="actions">
+          <button value="stash">Save Stash</button>
+          <button value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="remote-dialog" aria-labelledby="remote-title">
       <form method="dialog">
         <label id="remote-title" for="remote-select">Push <span id="remote-branch"></span> to</label>
