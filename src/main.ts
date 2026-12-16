@@ -512,8 +512,8 @@ function renderFiles(list: FileStatus[]) {
   updateStageButtons([]);
 }
 
-/** Click selects one file, Ctrl+click adds or removes one, Shift+click selects a range. */
-function clickFile(i: number, e: MouseEvent) {
+/** Click selects one file, Ctrl+click adds or removes one, Shift+click (or Shift+Arrow) selects a range. */
+function clickFile(i: number, e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) {
   const path = listed[i].path;
   if (e.shiftKey && anchor >= 0) {
     const [from, to] = [Math.min(anchor, i), Math.max(anchor, i)];
@@ -954,7 +954,7 @@ window.addEventListener("DOMContentLoaded", () => {
     if (next instanceof HTMLElement) {
       e.preventDefault();
       next.focus();
-      next.click();
+      clickFile([...next.parentElement!.children].indexOf(next), { shiftKey: e.shiftKey, ctrlKey: false, metaKey: false });
     }
   });
   $("#commit-message").addEventListener("input", (e) => {

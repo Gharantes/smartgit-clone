@@ -115,7 +115,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.23** Side by Side: the left and right halves scroll sideways separately; scrolling one does not move the other. (30 min)
 - [x] **9.24** Side by Side: a changed line is colored as a whole; the changed words inside it are not highlighted. (2 h)
 - [x] **9.25** Pane sizes are kept between launches but not refitted when the window gets smaller: a pane can end up cut off until a splitter is dragged. (30 min)
-- [ ] **9.26** Files pane: Shift+Arrow does not extend the selection; only Shift+click and Ctrl+A select several files from the keyboard side. (15 min)
+- [x] **9.26** Files pane: Shift+Arrow does not extend the selection; only Shift+click and Ctrl+A select several files from the keyboard side. (15 min)
 - [ ] **9.27** Check Out dialog: "Create local branch" with a name that already exists shows git's error; SmartGit asks "The branch 'x' already exists. Do you want to overwrite it?". (30 min)
 - [ ] **9.28** Stashes are not shown in the app: the untracked files saved by 9.17, or local changes kept in the stash after a pull conflict, can only be seen and re-applied with `git stash` on the command line. (2 h)
 - [ ] **9.29** "Don't show again" on the push question cannot be undone in the app (no Preferences yet); only clearing the app's saved settings brings the question back. (30 min)
