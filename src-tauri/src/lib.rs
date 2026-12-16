@@ -381,8 +381,8 @@ fn switch_branch(repo: String, name: String) -> Result<(), String> {
 
 /// Checks out remote branch `remote` (`origin/dev`) as the Check Out dialog chose:
 /// `local` switches to local branch `name`, `fastForward` also fast-forwards it to `remote`,
-/// `create` makes local branch `name` there (tracking `remote` if `track`), `detached` checks
-/// out the commit without a branch.
+/// `create` makes local branch `name` there (tracking `remote` if `track`), `overwrite` does the
+/// same over an existing branch `name`, `detached` checks out the commit without a branch.
 #[tauri::command(async)]
 fn checkout_remote(repo: String, remote: String, action: String, name: String, track: bool) -> Result<(), String> {
     let target = format!("refs/remotes/{remote}");
@@ -392,9 +392,10 @@ fn checkout_remote(repo: String, remote: String, action: String, name: String, t
             switch_branch(repo.clone(), name)?;
             git(&repo, &["merge", "--ff-only", "--end-of-options", &target], None).map(drop)
         }
-        "create" => {
+        "create" | "overwrite" => {
             let track = if track { "--track" } else { "--no-track" };
-            git(&repo, &["switch", track, "-c", &name, "--end-of-options", &target], None).map(drop)
+            let create = if action == "create" { "-c" } else { "-C" };
+            git(&repo, &["switch", track, create, &name, "--end-of-options", &target], None).map(drop)
         }
         "detached" => git(&repo, &["switch", "--detach", "--end-of-options", &target], None).map(drop),
         _ => Err(format!("unknown checkout action: {action}")),
@@ -740,7 +741,7 @@ mod tests {
     }
 
     #[test]
-    fn checkout_remote_local_fast_forward_create_and_detached() {
+    fn checkout_remote_local_fast_forward_create_overwrite_and_detached() {
         let (dir, repo) = temp_repo("checkout-remote");
         let commit_file = |text: &str| {
             std::fs::write(dir.join("a.txt"), text).unwrap();
@@ -768,6 +769,10 @@ mod tests {
         checkout_remote(repo.clone(), "origin/dev".into(), "create".into(), "dev3".into(), false).unwrap();
         let untracked = git(&repo, &["rev-parse", "--abbrev-ref", "dev3@{upstream}"], None);
         let exists = checkout_remote(repo.clone(), "origin/dev".into(), "create".into(), "dev3".into(), false);
+        create_branch(repo.clone(), "stale".into(), "HEAD~1".into(), false).unwrap();
+        checkout_remote(repo.clone(), "origin/dev".into(), "overwrite".into(), "stale".into(), true).unwrap();
+        let overwritten = (current(), head() == remote_sha);
+        let overwritten_upstream = git(&repo, &["rev-parse", "--abbrev-ref", "stale@{upstream}"], None);
         checkout_remote(repo.clone(), "origin/dev".into(), "detached".into(), "".into(), false).unwrap();
         let detached = (current(), head() == remote_sha);
         commit_file("three\n");
@@ -781,6 +786,8 @@ mod tests {
         assert_eq!(tracked.unwrap().trim(), "origin/dev");
         assert!(untracked.is_err());
         assert!(exists.is_err());
+        assert_eq!(overwritten, ("stale".into(), true));
+        assert_eq!(overwritten_upstream.unwrap().trim(), "origin/dev");
         assert_eq!(detached, ("".into(), true));
         assert_eq!(ahead.unwrap(), (1, 0));
     }

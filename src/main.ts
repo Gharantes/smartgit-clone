@@ -174,15 +174,26 @@ async function checkoutRemote(b: Branch) {
   track.checked = true;
   dialog.querySelector<HTMLInputElement>(`input[name=co][value=${local ? "local" : "create"}]`)!.checked = true;
   updateCheckoutDialog();
-  dialog.returnValue = "";
-  dialog.showModal();
-  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
-  if (dialog.returnValue !== "ok") return;
-  const action = dialog.querySelector<HTMLInputElement>("input[name=co]:checked")!.value;
+  let action: string;
+  // An existing branch name is only replaced after SmartGit's question; Cancel reopens the dialog.
+  for (;;) {
+    dialog.returnValue = "";
+    dialog.showModal();
+    await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+    if (dialog.returnValue !== "ok") return;
+    action = dialog.querySelector<HTMLInputElement>("input[name=co]:checked")!.value;
+    const taken = action === "create" && branchList.some((l) => l.kind === "heads" && l.name === name.value.trim());
+    if (!taken) break;
+    if (await askOp(`The branch '${name.value.trim()}' already exists. Do you want to overwrite it?`,
+      "Click 'Cancel' to choose a different branch name.", "Overwrite")) {
+      action = "overwrite";
+      break;
+    }
+  }
   try {
     await invoke("checkout_remote", { repo, remote: b.name, action, name: name.value.trim(), track: track.checked });
     await refresh();
-    setStatus(action === "detached" ? `Checked out ${b.name} (no branch)` : `Switched to ${action === "create" ? name.value.trim() : short}`);
+    setStatus(action === "detached" ? `Checked out ${b.name} (no branch)` : `Switched to ${action === "create" || action === "overwrite" ? name.value.trim() : short}`);
   } catch (e) {
     setStatus(String(e));
   }
@@ -317,7 +328,7 @@ function renderOpBar(state: string) {
   $("#op-text").textContent = `Your working tree is in '${state}' state.`;
 }
 
-/** Asks with the shared rebase/merge dialog; true for the OK button. With `dontAsk`, offers "Don't show again"
+/** Asks with the shared question dialog; true for the OK button. With `dontAsk`, offers "Don't show again"
  * and remembers it under that key. Without `ok`, only shows the message. */
 async function askOp(title: string, message: string, ok: string | null, dontAsk?: string): Promise<boolean> {
   try {
