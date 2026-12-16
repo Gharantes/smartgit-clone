@@ -832,23 +832,42 @@ function setPaneSize(key: PaneSize, px: number, save = false) {
     key === "top" ? layout.clientHeight - 80
     : layout.clientWidth - (key === "left" ? $("#files").offsetWidth : $("#repos").offsetWidth) - 200;
   const size = Math.round(Math.max(80, Math.min(px, max)));
-  layout.style.setProperty(`--${key}`, `${size}px`);
-  for (const s of document.querySelectorAll(`.splitter[data-size="${key}"]`)) s.setAttribute("aria-valuenow", String(size));
+  showPaneSize(key, size);
   if (!save) return;
   try {
-    const sizes = JSON.parse(localStorage.getItem("paneSizes") ?? "{}");
-    localStorage.setItem("paneSizes", JSON.stringify({ ...sizes, [key]: size }));
+    localStorage.setItem("paneSizes", JSON.stringify({ ...savedPaneSizes(), [key]: size }));
   } catch {}
+}
+
+function showPaneSize(key: PaneSize, size: number) {
+  $(".layout").style.setProperty(`--${key}`, `${size}px`);
+  for (const s of document.querySelectorAll(`.splitter[data-size="${key}"]`)) s.setAttribute("aria-valuenow", String(size));
+}
+
+function savedPaneSizes(): Partial<Record<PaneSize, number>> {
+  try {
+    return JSON.parse(localStorage.getItem("paneSizes") ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+/** Shows the saved pane sizes, shrunk to fit the window (at least 200px for the log, 80px for the diff)
+ * without changing what is saved. */
+function fitPanes() {
+  const layout = $(".layout");
+  const want = { left: 220, right: 280, ...savedPaneSizes() };
+  const scale = Math.min(1, (layout.clientWidth - 10 - 200) / (want.left + want.right));
+  showPaneSize("left", Math.max(80, Math.round(want.left * scale)));
+  showPaneSize("right", Math.max(80, Math.round(want.right * scale)));
+  if (want.top) showPaneSize("top", Math.max(80, Math.min(want.top, layout.clientHeight - 5 - 80)));
 }
 
 /** Splitters resize the panes by dragging or with arrow keys; sizes are restored at start. */
 function initSplitters() {
   const layout = $(".layout");
-  try {
-    for (const [key, px] of Object.entries(JSON.parse(localStorage.getItem("paneSizes") ?? "{}"))) {
-      layout.style.setProperty(`--${key}`, `${Number(px)}px`);
-    }
-  } catch {}
+  fitPanes();
+  window.addEventListener("resize", fitPanes);
   for (const s of document.querySelectorAll<HTMLElement>(".splitter")) {
     const key = s.dataset.size as PaneSize;
     const current = () => (key === "left" ? $("#repos").offsetWidth : key === "right" ? $("#files").offsetWidth : $("#repos").offsetHeight);
