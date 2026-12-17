@@ -375,6 +375,22 @@ async function confirmPush(branch: string, remote: string): Promise<boolean> {
   return ok;
 }
 
+/** Saved "Don't show again" answers; Preferences can bring the questions back. */
+const CONFIRM_KEYS = ["confirmPush", "confirmContinueRebase", "confirmContinueMerge"];
+
+async function openPreferences() {
+  const dialog = $<HTMLDialogElement>("#prefs-dialog");
+  $<HTMLInputElement>("#prefs-restore").checked = false;
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+  if (dialog.returnValue !== "ok" || !$<HTMLInputElement>("#prefs-restore").checked) return;
+  try {
+    for (const key of CONFIRM_KEYS) localStorage.removeItem(key);
+  } catch {}
+  setStatus("Confirmation dialogs restored");
+}
+
 /** Shows the rebase or merge bar above the log while one waits for conflicts to be resolved. */
 function renderOpBar(state: string) {
   opState = state;
@@ -1069,6 +1085,7 @@ window.addEventListener("DOMContentLoaded", () => {
   $("#checkout-dialog").addEventListener("input", updateCheckoutDialog);
   $("#pull").addEventListener("click", pullCurrent);
   $("#push").addEventListener("click", pushCurrent);
+  $("#prefs").addEventListener("click", openPreferences);
   $("#op-continue").addEventListener("click", () => finishOp(false));
   $("#op-abort").addEventListener("click", () => finishOp(true));
   $("#stage").addEventListener("click", () => stageSelected("stage"));

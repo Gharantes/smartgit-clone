@@ -19,6 +19,7 @@
       <button type="button" id="unstage" disabled>Unstage</button>
       <span id="status" role="status"></span>
       <button type="button" id="stop" hidden>Stop</button>
+      <button type="button" id="prefs">Preferences…</button>
     </form>
     <main class="layout">
       <nav id="repos" class="pane side" aria-label="Repositories"><h2>Repositories</h2></nav>
@@ -160,6 +161,16 @@
         <div class="actions">
           <button value="apply">Apply</button>
           <button value="drop">Apply &amp; Drop</button>
+          <button value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="prefs-dialog" aria-labelledby="prefs-title">
+      <form method="dialog">
+        <strong id="prefs-title">Preferences</strong>
+        <label><input type="checkbox" id="prefs-restore" /> Restore all confirmation dialogs</label>
+        <div class="actions">
+          <button value="ok">OK</button>
           <button value="cancel">Cancel</button>
         </div>
       </form>
