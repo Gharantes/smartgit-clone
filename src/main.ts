@@ -15,6 +15,8 @@ type Branch = {
   ahead: number;
   behind: number;
 };
+/** A saved stash; `untracked` is the commit holding its untracked files. */
+type Stash = { name: string; sha: string; untracked: string | null; message: string };
 
 const LANE_W = 14;
 const ROW_H = 24;
@@ -36,6 +38,7 @@ const WORKTREE = "worktree";
 let branchList: Branch[] = [];
 /** True while a pull or push runs. */
 let busy = false;
+let stashList: Stash[] = [];
 /** Repo whose pull or push is running and can be stopped, else empty. */
 let stoppable = "";
 /** "rebasing" or "merging" while git waits for conflicts to be resolved, else empty. */
@@ -87,7 +90,7 @@ function graphCell(c: GraphCommit, row: GraphRow, width: number): SVGSVGElement 
 }
 
 
-function renderBranches(branches: Branch[]) {
+function renderBranches(branches: Branch[], stashes: Stash[]) {
   const nav = $("#branches");
   const add = el("button", "ref", "New branch…");
   add.addEventListener("click", () => openBranchDialog("HEAD"));
@@ -110,6 +113,57 @@ function renderBranches(branches: Branch[]) {
       ul.append(li);
     }
     nav.append(ul);
+  }
+  if (!stashes.length) return;
+  nav.append(el("h2", undefined, "Stashes"));
+  const ul = el("ul");
+  for (const st of stashes) {
+    const btn = el("button", "ref", st.message);
+    btn.dataset.stash = st.sha;
+    btn.title = `${st.name}: ${st.message}`;
+    btn.addEventListener("click", () => selectCommit(st.sha));
+    btn.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      selectCommit(st.sha);
+      showMenu(e, btn, [["Apply Stash…", () => applyStash(st)], ["Drop Stash…", () => dropStash(st)]]);
+    });
+    const li = el("li");
+    li.append(btn);
+    ul.append(li);
+  }
+  nav.append(ul);
+}
+
+/** SmartGit's Apply Stash dialog: Apply, or Apply & Drop, optionally restoring the index. */
+async function applyStash(st: Stash) {
+  const dialog = $<HTMLDialogElement>("#stash-dialog");
+  $("#stash-title").textContent = st.name === "stash@{0}" ? "Apply the latest saved stash" : "Apply a previously saved stash";
+  $("#stash-message").textContent = st.message;
+  $<HTMLInputElement>("#stash-index").checked = false;
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+  if (dialog.returnValue !== "apply" && dialog.returnValue !== "drop") return;
+  const drop = dialog.returnValue === "drop";
+  try {
+    await invoke("apply_stash", { repo, name: st.name, sha: st.sha, index: $<HTMLInputElement>("#stash-index").checked, drop });
+    await refresh();
+    setStatus(drop ? "Applied and dropped stash" : "Applied stash");
+  } catch (e) {
+    await refresh();
+    setStatus(String(e));
+  }
+}
+
+/** Deletes a stash after SmartGit's question. */
+async function dropStash(st: Stash) {
+  if (!(await askOp("Do you want to drop the selected stash?", "The stashed changes will be lost.", "Drop Stash"))) return;
+  try {
+    await invoke("drop_stash", { repo, name: st.name, sha: st.sha });
+    await refresh();
+    setStatus("Dropped stash");
+  } catch (e) {
+    setStatus(String(e));
   }
 }
 
@@ -498,6 +552,7 @@ function markSelected(sha: string, scroll = false) {
   const tr = document.querySelector<HTMLElement>(`#commits tr[data-sha="${sha}"]`);
   tr?.classList.add("selected");
   if (scroll) tr?.scrollIntoView({ block: "center" });
+  for (const b of document.querySelectorAll<HTMLElement>("#branches [data-stash]")) b.classList.toggle("selected", b.dataset.stash === sha);
 }
 
 /** Fills the Files pane; selected files stay selected if they are still in `list`. */
@@ -636,7 +691,9 @@ async function selectFile(tr: HTMLElement, f: FileStatus) {
     title += ` — ${cached ? "HEAD vs. Index" : "Index vs. Working Tree"}`;
     request = invoke<string>("file_diff", { repo, path: f.path, oldPath: f.old_path, staged: cached, untracked: f.index === "?" });
   } else {
-    request = invoke<string>("commit_diff", { repo, sha, path: f.path, oldPath: f.old_path });
+    // A stash's untracked files are in a commit of their own.
+    const from = f.index === "?" ? stashList.find((st) => st.sha === sha)?.untracked ?? sha : sha;
+    request = invoke<string>("commit_diff", { repo, sha: from, path: f.path, oldPath: f.old_path });
   }
   let text: string;
   try {
@@ -661,13 +718,15 @@ async function selectCommit(sha: string, scroll = false) {
     return;
   }
   renderFiles([]);
+  const untracked = stashList.find((st) => st.sha === sha)?.untracked;
   try {
-    const [list, details] = await Promise.all([
+    const [list, extra, details] = await Promise.all([
       invoke<FileStatus[]>("commit_files", { repo, sha }),
+      untracked ? invoke<FileStatus[]>("commit_files", { repo, sha: untracked }) : [],
       invoke<string>("show", { repo, sha }),
     ]);
     if (selected !== sha) return;
-    renderFiles(list);
+    renderFiles([...list, ...extra.map((f) => ({ ...f, index: "?", worktree: "?" }))]);
     renderDiff(details);
   } catch (e) {
     if (selected === sha) renderDiff(String(e));
@@ -748,25 +807,27 @@ async function refresh(): Promise<Commit[] | undefined> {
   if (!repo) return;
   const current = repo;
   try {
-    const [branches, commits, status, state] = await Promise.all([
+    const [branches, commits, status, state, stashes] = await Promise.all([
       invoke<Branch[]>("branches", { repo: current }),
       invoke<Commit[]>("log", { repo: current }),
       invoke<FileStatus[]>("status", { repo: current }),
       invoke<string>("repo_state", { repo: current }),
+      invoke<Stash[]>("stashes", { repo: current }),
     ]);
     if (current !== repo) return; // another repo was opened meanwhile
     files = status;
     branchList = branches;
     renderOpBar(state);
     updateCommitButton();
-    renderBranches(branches);
+    stashList = stashes;
+    renderBranches(branches, stashes);
     renderRepos();
     renderCommits(commits, files);
     setStatus(`${commits.length} commits`);
     if (selected === WORKTREE && files.length) {
       markSelected(selected);
       renderFiles(files);
-    } else if (commits.some((c) => c.sha === selected)) markSelected(selected);
+    } else if (commits.some((c) => c.sha === selected) || stashes.some((st) => st.sha === selected)) markSelected(selected);
     else if (commits.length) selectCommit(commits[0].sha);
     else renderDiff("");
     return commits;

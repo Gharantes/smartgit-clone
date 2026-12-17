@@ -151,6 +151,19 @@
         </div>
       </form>
     </dialog>
+    <dialog id="stash-dialog" aria-labelledby="stash-title">
+      <form method="dialog">
+        <strong id="stash-title"></strong>
+        <p id="stash-message"></p>
+        <p>Decide how to apply the stash to the Index or working tree.</p>
+        <label><input type="checkbox" id="stash-index" /> Restore Index</label>
+        <div class="actions">
+          <button value="apply">Apply</button>
+          <button value="drop">Apply &amp; Drop</button>
+          <button value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="askpass-dialog" aria-labelledby="askpass-prompt">
       <form method="dialog">
         <label id="askpass-prompt" for="askpass-input"></label>

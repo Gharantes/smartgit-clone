@@ -144,6 +144,8 @@ body {
 
 .ref:hover, .ref:focus-visible { background: var(--selected); }
 .ref.current { font-weight: 700; }
+.ref.selected { background: var(--selected); }
+#stash-message { margin: 0; font-family: ui-monospace, monospace; }
 .ref .branch { color: var(--muted); }
 
 #menu {

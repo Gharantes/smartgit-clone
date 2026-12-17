@@ -492,6 +492,63 @@ fn finish_operation(repo: String, abort: bool) -> Result<(), String> {
     git(&repo, &[op, if abort { "--abort" } else { "--continue" }], None).map(drop)
 }
 
+#[derive(Serialize)]
+struct Stash {
+    /// `stash@{0}` is the latest.
+    name: String,
+    sha: String,
+    /// Commit holding the stashed untracked files, if any.
+    untracked: Option<String>,
+    message: String,
+}
+
+/// Saved stashes, latest first.
+#[tauri::command(async)]
+fn stashes(repo: String) -> Result<Vec<Stash>, String> {
+    let out = git(&repo, &["stash", "list", "--format=%gd%x1f%H%x1f%P%x1f%gs"], None)?;
+    Ok(out
+        .lines()
+        .filter_map(|line| {
+            let mut f = line.splitn(4, '\x1f');
+            Some(Stash {
+                name: f.next()?.to_owned(),
+                sha: f.next()?.to_owned(),
+                untracked: f.next()?.split_whitespace().nth(2).map(str::to_owned),
+                message: f.next()?.to_owned(),
+            })
+        })
+        .collect())
+}
+
+/// Checks that stash `name` is still commit `sha`, so a changed stash list never hits the wrong one.
+fn check_stash(repo: &str, name: &str, sha: &str) -> Result<(), String> {
+    let current = git_exit_ok(repo, &["rev-parse", "--verify", "--quiet", "--end-of-options", name], None, &[0, 1])?;
+    if !name.starts_with("stash@{") || current.trim() != sha {
+        return Err("The stash list has changed; look at it again and retry".into());
+    }
+    Ok(())
+}
+
+/// Applies stash `name` (commit `sha`) to the working tree; `index` restores staged changes too,
+/// `drop` removes the stash once it applied cleanly.
+#[tauri::command(async)]
+fn apply_stash(repo: String, name: String, sha: String, index: bool, drop: bool) -> Result<(), String> {
+    check_stash(&repo, &name, &sha)?;
+    let mut args = vec!["stash", if drop { "pop" } else { "apply" }];
+    if index {
+        args.push("--index");
+    }
+    args.push(&name);
+    git(&repo, &args, None).map(|_| ())
+}
+
+/// Deletes stash `name` (commit `sha`).
+#[tauri::command(async)]
+fn drop_stash(repo: String, name: String, sha: String) -> Result<(), String> {
+    check_stash(&repo, &name, &sha)?;
+    git(&repo, &["stash", "drop", &name], None).map(|_| ())
+}
+
 /// Names of the configured remotes.
 #[tauri::command(async)]
 fn remotes(repo: String) -> Result<Vec<String>, String> {
@@ -552,14 +609,14 @@ pub fn run() {
             })?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, checkout_remote, ahead_behind, head_branch, pull_merge_commit, blocking_untracked, stash_untracked, commit_files, commit_diff, pull_command, push_command, stop_remote, remotes, repo_state, finish_operation, askpass_answer])
+        .invoke_handler(tauri::generate_handler![open_repo, branches, log, show, status, file_diff, stage, unstage, commit, create_branch, switch_branch, checkout_remote, ahead_behind, head_branch, pull_merge_commit, blocking_untracked, stash_untracked, commit_files, commit_diff, pull_command, push_command, stop_remote, stashes, apply_stash, drop_stash, remotes, repo_state, finish_operation, askpass_answer])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ahead_behind, blocking_untracked, error_text, git_progress, stop_remote, finish_operation, repo_state, head_branch, stash_untracked, branches, checkout_remote, commit, commit_diff, commit_files, create_branch, file_diff, pull, pull_merge_commit, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
+    use super::{ahead_behind, apply_stash, drop_stash, stashes, blocking_untracked, error_text, git_progress, stop_remote, finish_operation, repo_state, head_branch, stash_untracked, branches, checkout_remote, commit, commit_diff, commit_files, create_branch, file_diff, pull, pull_merge_commit, push, remotes, switch_branch, git, parse_status, stage, status, unstage, FileStatus};
     use std::path::PathBuf;
 
     /// Empty repo in a temp dir named after the test; returns its dir and path string.
@@ -1026,6 +1083,51 @@ mod tests {
         assert_eq!(result.unwrap_err(), "Stopped");
         assert!(start.elapsed().as_secs() < 10, "sleep kept running");
         stop_remote(repo).unwrap();
+    }
+
+    #[test]
+    fn stashes_list_show_apply_and_drop() {
+        let (dir, repo) = temp_repo("stashes");
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        stage(repo.clone(), vec!["a.txt".into()]).unwrap();
+        commit(repo.clone(), "base".into()).unwrap();
+        std::fs::write(dir.join("a.txt"), "staged\n").unwrap();
+        stage(repo.clone(), vec!["a.txt".into()]).unwrap();
+        git(&repo, &["stash", "push", "-q", "-m", "first"], None).unwrap();
+        std::fs::write(dir.join("a.txt"), "two\n").unwrap();
+        std::fs::write(dir.join("new.txt"), "new\n").unwrap();
+        git(&repo, &["stash", "push", "-q", "--include-untracked", "-m", "second"], None).unwrap();
+
+        let list = stashes(repo.clone()).unwrap();
+        let tracked = commit_files(repo.clone(), list[0].sha.clone()).unwrap();
+        let untracked_sha = list[0].untracked.clone().unwrap();
+        let untracked = commit_files(repo.clone(), untracked_sha.clone()).unwrap();
+        let untracked_diff = commit_diff(repo.clone(), untracked_sha, "new.txt".into(), None).unwrap();
+        let wrong = drop_stash(repo.clone(), "stash@{0}".into(), list[1].sha.clone());
+        apply_stash(repo.clone(), list[0].name.clone(), list[0].sha.clone(), false, true).unwrap();
+        let after_pop = (std::fs::read_to_string(dir.join("a.txt")).unwrap(), std::fs::read_to_string(dir.join("new.txt")).unwrap());
+        let left = stashes(repo.clone()).unwrap();
+        git(&repo, &["stash", "push", "-q", "--include-untracked"], None).unwrap();
+        let again = stashes(repo.clone()).unwrap();
+        let first = again.iter().find(|s| s.message.ends_with("first")).unwrap();
+        apply_stash(repo.clone(), first.name.clone(), first.sha.clone(), true, false).unwrap();
+        let restored = states(&repo);
+        drop_stash(repo.clone(), first.name.clone(), first.sha.clone()).unwrap();
+        let end = stashes(repo.clone()).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].name, "stash@{0}");
+        assert!(list[0].message.ends_with(": second"), "{}", list[0].message);
+        assert_eq!(list[1].untracked, None);
+        assert_eq!(tracked.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["a.txt"]);
+        assert_eq!(untracked.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["new.txt"]);
+        assert!(untracked_diff.contains("+new"), "{untracked_diff}");
+        assert!(wrong.is_err());
+        assert_eq!(after_pop, ("two\n".into(), "new\n".into()));
+        assert_eq!(left.len(), 1);
+        assert_eq!(restored, ["M. a.txt"]);
+        assert_eq!(end.len(), 1);
     }
 
     #[test]
