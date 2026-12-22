@@ -121,7 +121,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.29** "Don't show again" on the push question cannot be undone in the app (no Preferences yet); only clearing the app's saved settings brings the question back. (30 min)
 - [x] **9.30** "Don't show again" on the Continue Rebase/Merge question cannot be undone in the app either (same as 9.29). (with 9.29)
 - [x] **9.31** Continue and Abort wording for a merge is adapted from SmartGit's rebase texts; SmartGit itself finishes a merge with Commit, not checked how it words that. Checked: Abort Merge is SmartGit's own text; SmartGit has no Continue for merges (Commit offers merge commit or squash). Decided: keep Continue, noted in docs/smartgit-analysis.md. (decided)
-- [ ] **9.32** Only rebase and merge are shown; a stopped cherry-pick, revert or `git am` is not (an `am` shows as "rebasing"). (1 h)
+- [x] **9.32** Only rebase and merge are shown; a stopped cherry-pick, revert or `git am` is not (an `am` shows as "rebasing"). (1 h)
 - [ ] **9.33** The Rebase bar was checked in headless Chromium with mocked git only, not in the real app window. (15 min)
 - [ ] **9.34** Stop while a password prompt is open: git and the prompt helper end, but the app's password dialog stays open until answered or cancelled (not checked). (20 min)
 - [ ] **9.35** Stop on Windows uses `taskkill /T /F`; not run on Windows. (30 min)
@@ -134,6 +134,7 @@ Gaps noticed while doing the tasks above.
 - [ ] **9.42** Stashes: no Save Stash and no Rename Stash in the app (SmartGit has both; this version lists, applies and drops). (1.5 h)
 - [ ] **9.43** Apply Stash: "Restore Index" starts unchecked (git's default); SmartGit's default was not checked, nor its "Try Without Restoring Index" retry when restoring the index fails. (30 min)
 - [ ] **9.44** Stashes list, Apply and Drop were checked in headless Chromium with mocked git only, not in the real app window. (15 min)
+- [ ] **9.45** A stopped `git am` or bisect shows no bar (SmartGit has an Abort question for bisecting, none for `am`). (45 min)
 
 ## Suggested order
 

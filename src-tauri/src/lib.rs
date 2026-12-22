@@ -467,27 +467,35 @@ fn pull_merge_commit(repo: String) -> Result<Option<String>, String> {
     Ok(Some(out.trim().to_owned()).filter(|s| !s.is_empty()))
 }
 
-/// "rebasing" or "merging" while a rebase or merge waits for conflicts to be resolved, else empty.
+/// "rebasing", "merging", "cherry-picking" or "reverting" while one waits for conflicts to be resolved, else empty.
 #[tauri::command(async)]
 fn repo_state(repo: String) -> Result<String, String> {
     let dir = std::path::PathBuf::from(git(&repo, &["rev-parse", "--absolute-git-dir"], None)?.trim());
-    let state = if dir.join("rebase-merge").exists() || dir.join("rebase-apply").exists() {
+    // `git am` also uses rebase-apply, marked by an `applying` file.
+    let am = dir.join("rebase-apply/applying").exists();
+    let state = if dir.join("rebase-merge").exists() || (dir.join("rebase-apply").exists() && !am) {
         "rebasing"
     } else if dir.join("MERGE_HEAD").exists() {
         "merging"
+    } else if dir.join("CHERRY_PICK_HEAD").exists() {
+        "cherry-picking"
+    } else if dir.join("REVERT_HEAD").exists() {
+        "reverting"
     } else {
         ""
     };
     Ok(state.into())
 }
 
-/// Continues the rebase or merge in progress, or aborts it when `abort`.
+/// Continues the rebase, merge, cherry-pick or revert in progress, or aborts it when `abort`.
 #[tauri::command(async)]
 fn finish_operation(repo: String, abort: bool) -> Result<(), String> {
     let op = match repo_state(repo.clone())?.as_str() {
         "rebasing" => "rebase",
         "merging" => "merge",
-        _ => return Err("No rebase or merge in progress".into()),
+        "cherry-picking" => "cherry-pick",
+        "reverting" => "revert",
+        _ => return Err("No rebase, merge, cherry-pick or revert in progress".into()),
     };
     git(&repo, &[op, if abort { "--abort" } else { "--continue" }], None).map(drop)
 }
@@ -1004,6 +1012,43 @@ mod tests {
         assert!(!err.contains("% ("), "progress left in the error: {err}");
         assert!(lines.borrow().iter().any(|l| l.contains("% (")), "no progress reported");
         assert_eq!(st, ["UU a.txt"]);
+    }
+
+    #[test]
+    fn cherry_pick_and_revert_states_continue_and_abort_but_am_is_not_rebasing() {
+        let (dir, repo) = temp_repo("pick-revert");
+        let commit_file = |text: &str| {
+            std::fs::write(dir.join("a.txt"), text).unwrap();
+            stage(repo.clone(), vec!["a.txt".into()]).unwrap();
+            commit(repo.clone(), text.trim().into()).unwrap();
+        };
+        commit_file("base\n");
+        git(&repo, &["switch", "-q", "-c", "other"], None).unwrap();
+        commit_file("other\n");
+        git(&repo, &["switch", "-q", "-"], None).unwrap();
+        commit_file("main\n");
+
+        let patch = git(&repo, &["format-patch", "-1", "--stdout", "other"], None).unwrap();
+        git(&repo, &["am", "-q"], Some(&patch)).unwrap_err();
+        let applying = repo_state(repo.clone()).unwrap();
+        git(&repo, &["am", "--abort"], None).unwrap();
+        git(&repo, &["cherry-pick", "other"], None).unwrap_err();
+        let picking = repo_state(repo.clone()).unwrap();
+        std::fs::write(dir.join("a.txt"), "both\n").unwrap();
+        stage(repo.clone(), vec!["a.txt".into()]).unwrap();
+        finish_operation(repo.clone(), false).unwrap();
+        let picked = (repo_state(repo.clone()).unwrap(), git(&repo, &["log", "-1", "--format=%s"], None).unwrap());
+        git(&repo, &["revert", "--no-edit", "HEAD~1"], None).unwrap_err();
+        let reverting = repo_state(repo.clone()).unwrap();
+        finish_operation(repo.clone(), true).unwrap();
+        let reverted = (repo_state(repo.clone()).unwrap(), std::fs::read_to_string(dir.join("a.txt")).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(applying, "");
+        assert_eq!(picking, "cherry-picking");
+        assert_eq!(picked, ("".into(), "other\n".into()));
+        assert_eq!(reverting, "reverting");
+        assert_eq!(reverted, ("".into(), "both\n".into()));
     }
 
     #[test]

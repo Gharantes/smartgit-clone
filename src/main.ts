@@ -41,7 +41,7 @@ let busy = false;
 let stashList: Stash[] = [];
 /** Repo whose pull or push is running and can be stopped, else empty. */
 let stoppable = "";
-/** "rebasing" or "merging" while git waits for conflicts to be resolved, else empty. */
+/** "rebasing", "merging", "cherry-picking" or "reverting" while git waits for conflicts to be resolved, else empty. */
 let opState = "";
 
 function setStatus(text: string) {
@@ -376,7 +376,7 @@ async function confirmPush(branch: string, remote: string): Promise<boolean> {
 }
 
 /** Saved "Don't show again" answers; Preferences can bring the questions back. */
-const CONFIRM_KEYS = ["confirmPush", "confirmContinueRebase", "confirmContinueMerge"];
+const CONFIRM_KEYS = ["confirmPush", "confirmContinueRebase", "confirmContinueMerge", "confirmContinueCherry-Pick", "confirmContinueRevert"];
 
 async function openPreferences() {
   const dialog = $<HTMLDialogElement>("#prefs-dialog");
@@ -421,19 +421,31 @@ async function askOp(title: string, message: string, ok: string | null, dontAsk?
   return yes && !!ok;
 }
 
-/** Continues or aborts the rebase or merge, after SmartGit's confirmation. */
+/** Names and SmartGit's Abort question for each state the bar shows. */
+const OPS: Record<string, { op: string; Op: string; abortTitle: string; abortText: string }> = {
+  rebasing: {
+    op: "rebase", Op: "Rebase", abortTitle: "Do you want to abort the rebasing?",
+    abortText: "Your working tree is in 'rebasing' state. You may abort rebasing.\n\nAborting will clean any local modification (by invoking 'git rebase --abort')!",
+  },
+  merging: {
+    op: "merge", Op: "Merge", abortTitle: "Do you want to abort the current merge?",
+    abortText: "Your working tree is in 'merging' state. You may abort it to get out of this state and freshly start over with the merge afterwards.\n\nAborting will try to reconstruct the pre-merge state (by invoking 'git merge --abort')!",
+  },
+  "cherry-picking": {
+    op: "cherry-pick", Op: "Cherry-Pick", abortTitle: "Do you want to abort the current cherry-pick?",
+    abortText: "Your working tree is in 'cherry-picking' state. You may abort it to get out of this state and freshly start over with the cherry-picking afterwards.\n\nAborting will clean any local modification (by invoking 'git cherry-pick --abort')!",
+  },
+  reverting: {
+    op: "revert", Op: "Revert", abortTitle: "Do you want to abort the current revert?",
+    abortText: "Your working tree is in 'reverting' state. You may abort it to get out of this state and freshly start over with the revert afterwards.\n\nAborting will clean any local modification (by invoking 'git revert --abort')!",
+  },
+};
+
+/** Continues or aborts the rebase, merge, cherry-pick or revert, after SmartGit's confirmation. */
 async function finishOp(abort: boolean) {
-  const op = opState === "rebasing" ? "rebase" : "merge";
-  const Op = op === "rebase" ? "Rebase" : "Merge";
+  const { op, Op, abortTitle, abortText } = OPS[opState] ?? OPS.merging;
   if (abort) {
-    const ok = op === "rebase"
-      ? await askOp("Do you want to abort the rebasing?",
-          "Your working tree is in 'rebasing' state. You may abort rebasing.\n\nAborting will clean any local modification (by invoking 'git rebase --abort')!",
-          "Abort Rebase")
-      : await askOp("Do you want to abort the current merge?",
-          "Your working tree is in 'merging' state. You may abort it to get out of this state and freshly start over with the merge afterwards.\n\nAborting will try to reconstruct the pre-merge state (by invoking 'git merge --abort')!",
-          "Abort Merge");
-    if (!ok) return;
+    if (!(await askOp(abortTitle, abortText, `Abort ${Op}`))) return;
   } else {
     if (files.some((f) => describe(f).state === "Conflict")) {
       await askOp(`Can't continue ${op} with conflicts.`, `Please resolve all conflicts before continuing the ${op}.`, null);
