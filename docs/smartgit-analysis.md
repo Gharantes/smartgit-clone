@@ -137,6 +137,15 @@ or don't create a local branch ("just work read-only"). It warns when the local 
 or has diverged, and asks before overwriting an existing branch with the chosen name. Which choice
 is preselected was not checked.
 
+## Finishing a merge or rebase
+
+From the UI strings: aborting asks first (`dlgSgAbortMergingConfirm`, `dlgSgAbortRebasingConfirm`),
+and continuing a rebase asks "Do you want to continue the rebase?" with a "Don't show again" box
+(`dlgSgRebaseContinueConfirm`). There is no matching question for a merge: in 'merging' state the
+merge is finished with Commit, whose dialog offers "Merge commit (multiple parents)" or "Simple
+commit (one parent, "squash")" (`dlgSgCommit`). This app instead keeps a Continue button for
+merges too, which runs `git merge --continue` with git's default merge message.
+
 ## Open questions
 
 - Confirm whether SmartGit reads objects and packfiles in Java or only the index and refs.

@@ -120,7 +120,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.28** Stashes are not shown in the app: the untracked files saved by 9.17, or local changes kept in the stash after a pull conflict, can only be seen and re-applied with `git stash` on the command line. (2 h)
 - [x] **9.29** "Don't show again" on the push question cannot be undone in the app (no Preferences yet); only clearing the app's saved settings brings the question back. (30 min)
 - [x] **9.30** "Don't show again" on the Continue Rebase/Merge question cannot be undone in the app either (same as 9.29). (with 9.29)
-- [ ] **9.31** Continue and Abort wording for a merge is adapted from SmartGit's rebase texts; SmartGit itself finishes a merge with Commit, not checked how it words that. (20 min)
+- [x] **9.31** Continue and Abort wording for a merge is adapted from SmartGit's rebase texts; SmartGit itself finishes a merge with Commit, not checked how it words that. Checked: Abort Merge is SmartGit's own text; SmartGit has no Continue for merges (Commit offers merge commit or squash). Decided: keep Continue, noted in docs/smartgit-analysis.md. (decided)
 - [ ] **9.32** Only rebase and merge are shown; a stopped cherry-pick, revert or `git am` is not (an `am` shows as "rebasing"). (1 h)
 - [ ] **9.33** The Rebase bar was checked in headless Chromium with mocked git only, not in the real app window. (15 min)
 - [ ] **9.34** Stop while a password prompt is open: git and the prompt helper end, but the app's password dialog stays open until answered or cancelled (not checked). (20 min)
