@@ -280,6 +280,7 @@ async function remoteOp(running: string, run: () => Promise<string>, canStop = f
   } catch (e) {
     result = String(e);
   }
+  dropPrompts();
   busy = false;
   stoppable = "";
   updateRemoteButtons();
@@ -492,6 +493,13 @@ function nextPrompt() {
   input.value = "";
   dialog.returnValue = "";
   dialog.showModal();
+}
+
+/** Closes the password dialog and answers queued prompts as cancelled: the git that asked has ended. */
+function dropPrompts() {
+  const dialog = $<HTMLDialogElement>("#askpass-dialog");
+  for (const { id } of prompts.splice(dialog.open ? 1 : 0)) invoke("askpass_answer", { id, answer: null });
+  if (dialog.open) dialog.close("cancel");
 }
 
 /** Element the open menu belongs to; Escape puts focus back on it. */

@@ -123,7 +123,7 @@ Gaps noticed while doing the tasks above.
 - [x] **9.31** Continue and Abort wording for a merge is adapted from SmartGit's rebase texts; SmartGit itself finishes a merge with Commit, not checked how it words that. Checked: Abort Merge is SmartGit's own text; SmartGit has no Continue for merges (Commit offers merge commit or squash). Decided: keep Continue, noted in docs/smartgit-analysis.md. (decided)
 - [x] **9.32** Only rebase and merge are shown; a stopped cherry-pick, revert or `git am` is not (an `am` shows as "rebasing"). (1 h)
 - [x] **9.33** The Rebase bar was checked in headless Chromium with mocked git only, not in the real app window. (15 min)
-- [ ] **9.34** Stop while a password prompt is open: git and the prompt helper end, but the app's password dialog stays open until answered or cancelled (not checked). (20 min)
+- [x] **9.34** Stop while a password prompt is open: git and the prompt helper end, but the app's password dialog stays open until answered or cancelled (not checked). (20 min)
 - [ ] **9.35** Stop on Windows uses `taskkill /T /F`; not run on Windows. (30 min)
 - [ ] **9.36** A failed pull or push shows only what git printed after its last progress line; a warning printed before the transfer is not shown. (30 min)
 - [ ] **9.37** Pull/push progress and Stop were checked in headless Chromium with mocked git only, not in the real app window. (15 min)
